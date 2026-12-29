@@ -1,0 +1,44 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LoRaLab · Monitor gateway</title>
+<link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/components.css"><link rel="stylesheet" href="/app.css"></head><body class="ll">
+<aside><a class="brand" href="#ringkasan"><img src="/icons/loralab.svg" alt="">LoRaLab</a><button id="menu" class="ll-btn" aria-expanded="false" aria-controls="navigation">Menu</button><nav id="navigation"><a href="#ringkasan"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-grid"/></svg>Ringkasan</a><a href="#gateway"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-radio"/></svg>Gateway</a><a href="#langsung"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-signal"/></svg>Paket langsung</a><a href="#riwayat"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-table"/></svg>Riwayat</a><a href="#analitik"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-chart"/></svg>Analitik</a><a href="#sistem"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-pulse"/></svg>Monitor sistem</a><a href="#pengaturan"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-layers"/></svg>Pengaturan</a></nav></aside>
+<div class="workspace"><header><span id="info"></span><div class="ll-row"><span class="ll-pill" id="status" role="status">Menghubungkan…</span><button class="ll-btn" id="theme" aria-label="Ganti tema">Tema gelap</button></div></header><main>
+<h1 id="screen" tabindex="-1">Ringkasan</h1>
+<section class="metrics" data-pages="ringkasan langsung">
+<article class="ll-card"><p><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-radio"/></svg> Penerimaan sesi</p><strong class="ll-num" id="total">—</strong></article><article class="ll-card"><p><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-signal"/></svg> PUSH_DATA</p><strong class="ll-num" id="push">—</strong></article><article class="ll-card"><p><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-link"/></svg> PULL_DATA</p><strong class="ll-num" id="pull">—</strong></article></section>
+<section class="ll-card ll-stack" data-pages="ringkasan langsung"><div class="ll-between"><h2>Paket terbaru</h2><small id="last"></small></div><div class="ll-scroll"><table class="ll-table"><thead><tr><th>No.</th><th>Waktu lokal</th><th>Gateway EUI</th><th>MHz</th><th>Data rate</th><th>RSSI (dBm)</th><th>SNR (dB)</th><th>CRC</th><th>Byte</th></tr></thead><tbody id="live-rows"></tbody></table></div><p id="empty">Menunggu paket radio pertama…</p><small>Maksimal 100 penerimaan per sesi · Termasuk CRC gagal dan duplikat · MIC belum diperiksa</small></section>
+<section class="ll-card ll-stack" data-pages="gateway" hidden><h2>Registrasi gateway</h2><form id="gateway-form"><label>EUI <input class="ll-field" name="eui" required pattern="[a-fA-F0-9]{16}" maxlength="16"></label>
+<label>Nama <input class="ll-field" name="name" required maxlength="120"></label> <button class="ll-btn primary">Simpan</button></form>
+<p role="status" id="gateway-message"></p><div class="ll-scroll"><table class="ll-table"><thead><tr><th>EUI</th><th>Nama</th><th>Registrasi</th><th>Status</th><th>Kontak terakhir</th><th>Radio terakhir</th><th>Tindakan</th></tr></thead><tbody id="gateway-list"></tbody></table></div><p id="no-gateways">Belum ada gateway.</p></section>
+<section class="ll-card ll-stack" data-pages="ringkasan riwayat analitik"><div class="ll-between"><h2>Filter riwayat</h2><a class="ll-btn" id="csv" hidden>Ekspor CSV</a></div><form class="filters" id="filters"><label class="ll-label">Mulai (lokal)<input class="ll-field" name="from" type="datetime-local"></label><label class="ll-label">Sampai (lokal)<input class="ll-field" name="to" type="datetime-local"></label><label class="ll-label">Gateway EUI<input class="ll-field" name="eui" pattern="[a-fA-F0-9]{16}" maxlength="16"></label><label class="ll-label">SF<select class="ll-field" name="sf"><option value="">Semua</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></label><label class="ll-label">CRC<select class="ll-field" name="crc"><option value="">Semua</option><option value="1">OK</option><option value="-1">Gagal</option><option value="0">Tanpa CRC</option></select></label><label class="ll-label">Sumber<select class="ll-field" name="source"><option value="">Semua</option><option value="simulator">Simulator</option><option value="replay">Rekaman</option><option value="external">Eksternal</option></select></label><button class="ll-btn primary">Terapkan</button></form><small id="history-status" role="status"></small></section>
+<section class="ll-card ll-stack" data-pages="ringkasan analitik"><div class="ll-between"><h2>Kualitas sinyal</h2><span id="sample-count"></span></div><div id="charts" class="charts"></div><h3>Distribusi SF</h3><div id="sf-chart"></div></section>
+<section class="ll-card ll-stack" data-pages="riwayat" hidden><h2>Riwayat penerimaan</h2><div class="ll-scroll"><table class="ll-table"><thead><tr><th>ID</th><th>Waktu lokal</th><th>Gateway</th><th>Sumber</th><th>MHz</th><th>Data rate</th><th>RSSI (dBm)</th><th>SNR (dB)</th><th>CRC</th><th>Byte</th></tr></thead><tbody id="history-rows"></tbody></table></div><div class="ll-between"><button id="prev" class="ll-btn">Sebelumnya</button><small id="page"></small><button id="next" class="ll-btn">Berikutnya</button></div></section>
+<section class="ll-card ll-stack" data-pages="ringkasan sistem"><h2>Penyimpanan</h2><p id="storage" role="status">Memuat…</p></section>
+<section class="ll-card" data-pages="sistem" hidden><h2>Kesehatan proses</h2><p id="health-status" role="status">Memuat metrik…</p><dl id="health"></dl></section>
+<section class="ll-card" data-pages="pengaturan" hidden><h2>Konfigurasi aktif</h2><p id="settings-status" role="status">Memuat konfigurasi…</p><dl id="settings"></dl><small>Perubahan konfigurasi berlaku setelah server dimulai ulang.</small></section>
+</main></div><script defer src="/gateways.js"></script><script defer src="/app.js"></script><script>
+const put=(id,v)=>document.getElementById(id).textContent=v
+let count=-1, session=null
+async function update(){
+ try{
+ const response=await fetch('/api')
+ if(!response.ok)throw new Error('HTTP '+response.status)
+ const s=await response.json()
+ put('status','Dashboard terhubung')
+ put('info','Semtech UDP v2  ·  '+s.host+':'+s.udp_port+(s.host==='127.0.0.1'?'  ·  Mode lokal':''))
+ for(const k of ['push','pull','total'])put(k,s[k])
+ put('last',s.last?'Kontak UDP terakhir dengan '+s.eui+' • '+new Date(s.last).toLocaleString('id-ID'):'Belum ada kontak UDP')
+ if(session!==s.session_id || count!==s.total){
+ session=s.session_id
+ count=s.total
+ document.getElementById('empty').hidden=count>0
+ const body=document.querySelector('tbody')
+ body.replaceChildren()
+ for(const r of s.rows){
+ const row=body.insertRow()
+ for(const value of [r.id,new Date(r.time).toLocaleTimeString('id-ID'),r.eui,r.freq,r.rate,r.rssi,r.snr,({'1':'OK','-1':'Gagal','0':'Tanpa CRC'})[r.crc],r.size])row.insertCell().textContent=value??'—'
+ }}
+ }catch{put('status','Koneksi terputus • data terakhir')}
+ setTimeout(update,1000)
+}
+update()
+</script></html>

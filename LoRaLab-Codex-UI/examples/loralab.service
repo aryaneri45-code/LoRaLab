@@ -1,0 +1,8 @@
+[Unit]
+Description=LoRaLab monitor lokal
+[Service]
+ExecStart=%h/.local/bin/loralab server
+Restart=on-failure
+TimeoutStopSec=60
+[Install]
+WantedBy=default.target

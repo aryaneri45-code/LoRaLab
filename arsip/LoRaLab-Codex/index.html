@@ -1,0 +1,45 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRaLab · Monitor gateway</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f6f7;color:#142f39;margin:0;font:15px system-ui}
+main,nav{width:min(1120px,92%);margin:auto}header{background:#102e39;color:white}
+nav,section{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+nav{padding:20px 0}b{font-size:22px}em{color:#6de5c4;font-style:normal}h1{margin:36px 0 6px;letter-spacing:-1px}
+p,small{color:#526976}article,div{background:white;border:1px solid #dbe4e7;border-radius:14px}
+article{flex:1;min-width:140px;padding:20px;border-top:4px solid #118a78}
+strong{display:block;font-size:29px;margin-top:8px}section{margin:26px 0}
+div{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left}
+td,th{padding:15px;border-bottom:1px solid #e4ebee}td{font:14px monospace}th{font-size:13px;color:#43616c;background:#eaf1f3}
+#empty{text-align:center;padding:40px}small{display:block;margin:16px 0}
+</style>
+<header><nav><b>LoRa<em>Lab</em>　<em>Rust 0.1</em></b><span id="status">Menghubungkan…</span></nav></header>
+<main><h1>Monitor gateway</h1><p id="info"></p>
+<section><article>Uplink radio<strong id="total">—</strong></article><article>PUSH_DATA<strong id="push">—</strong></article><article>PULL_DATA<strong id="pull">—</strong></article></section>
+<h2>Paket terbaru</h2><p id="last"></p>
+<div><table><thead><tr><th>No.</th><th>Waktu lokal</th><th>Gateway EUI</th><th>MHz</th><th>Data rate</th><th>RSSI (dBm)</th><th>SNR (dB)</th><th>CRC</th><th>Byte</th></tr></thead><tbody></tbody></table>
+<p id="empty">Menunggu paket radio pertama…</p></div>
+<small>100 paket terakhir sejak server dimulai · Semua gateway · Termasuk duplikat dan CRC gagal · MIC belum diperiksa</small></main>
+<script>
+const put=(id,v)=>document.getElementById(id).textContent=v
+let count=-1
+async function update(){
+ try{
+ const s=await (await fetch('/api')).json()
+ put('status','Dashboard terhubung')
+ put('info','Semtech UDP v2  ·  '+s.host+':1701'+(s.host==='127.0.0.1'?'  ·  Mode lokal':''))
+ for(const k of ['push','pull','total'])put(k,s[k])
+ put('last',s.last?'Kontak UDP terakhir dengan '+s.eui+' • '+new Date(s.last).toLocaleString('id-ID'):'Belum ada kontak UDP')
+ if(count!==s.total){
+ count=s.total
+ document.getElementById('empty').hidden=count>0
+ const body=document.querySelector('tbody')
+ body.replaceChildren()
+ for(const r of s.rows){
+ const row=body.insertRow()
+ for(const value of [r.id,new Date(r.time).toLocaleTimeString('id-ID'),r.eui,r.freq,r.rate,r.rssi,r.snr,({'1':'OK','-1':'Gagal','0':'Tanpa CRC'})[r.crc],r.size])row.insertCell().textContent=value??'—'
+ }}
+ }catch{put('status','Koneksi terputus • data terakhir')}
+ setTimeout(update,1000)
+}
+update()
+</script></html>

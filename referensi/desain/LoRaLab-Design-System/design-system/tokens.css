@@ -1,0 +1,114 @@
+/* LoRaLab UI · Sumber nilai utama. Simpan folder fonts di sebelah file ini. */
+@font-face {
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("fonts/manrope.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono.woff2") format("woff2");
+}
+:root {
+  color-scheme: light;
+  --ll-sans: Manrope, system-ui, sans-serif;
+  --ll-mono: "JetBrains Mono", ui-monospace, monospace;
+  --ll-xs: 12px;
+  --ll-sm: 13px;
+  --ll-body: 14px;
+  --ll-title: 17px;
+  --ll-sub: 22px;
+  --ll-display: 30px;
+  --ll-1: 4px;
+  --ll-2: 8px;
+  --ll-3: 12px;
+  --ll-4: 16px;
+  --ll-5: 20px;
+  --ll-6: 24px;
+  --ll-8: 32px;
+  --ll-10: 40px;
+  --ll-r-sm: 7px;
+  --ll-r-md: 11px;
+  --ll-r-lg: 16px;
+  --ll-r-pill: 999px;
+  --ll-control: 40px;
+  --ll-rail: 224px;
+  --ll-speed: 150ms;
+  --ll-nav: #10292c;
+  --ll-nav-text: #c0d2d2;
+  --ll-nav-active: #244449;
+  --ll-mint: #85f0c4;
+  --ll-bg: #f3f6f6;
+  --ll-surface: #ffffff;
+  --ll-soft: #f0f4f5;
+  --ll-ink: #152e33;
+  --ll-muted: #566b71;
+  --ll-border: #dce5e6;
+  --ll-control-line: #7f9297;
+  --ll-accent: #006b59;
+  --ll-hover: #005347;
+  --ll-on-accent: #ffffff;
+  --ll-focus: #245bd0;
+  --ll-good: #07674d;
+  --ll-good-bg: #dcf7eb;
+  --ll-info: #2356a6;
+  --ll-info-bg: #e6effe;
+  --ll-warn: #874600;
+  --ll-warn-bg: #fff0cf;
+  --ll-bad: #af243a;
+  --ll-bad-bg: #ffe7eb;
+  --ll-violet: #6342a7;
+  --ll-violet-bg: #f0ebff;
+  --ll-sf7: #008673;
+  --ll-sf8: #426dd0;
+  --ll-sf9: #8754c7;
+  --ll-sf10: #ce7715;
+  --ll-sf11: #cc5368;
+  --ll-sf12: #526773;
+  --ll-shadow: 0 16px 52px #10292c2b;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ll-bg: #0d1b1e;
+  --ll-surface: #15282c;
+  --ll-soft: #21373c;
+  --ll-ink: #f0f7f7;
+  --ll-muted: #afc3c7;
+  --ll-border: #30474c;
+  --ll-control-line: #759095;
+  --ll-accent: #71e5be;
+  --ll-hover: #9ef3d7;
+  --ll-on-accent: #0b2b24;
+  --ll-focus: #91bcff;
+  --ll-good: #84edbd;
+  --ll-good-bg: #133e32;
+  --ll-info: #a8caff;
+  --ll-info-bg: #1b3659;
+  --ll-warn: #ffcf7a;
+  --ll-warn-bg: #4a351b;
+  --ll-bad: #ffacb8;
+  --ll-bad-bg: #512735;
+  --ll-violet: #d1b9ff;
+  --ll-violet-bg: #352e51;
+  --ll-sf7: #51d5b2;
+  --ll-sf8: #80a8ff;
+  --ll-sf9: #b591ff;
+  --ll-sf10: #ffb450;
+  --ll-sf11: #ff8391;
+  --ll-sf12: #a6bcc8;
+}
+@media (max-width: 760px) {
+  :root {
+    --ll-display: 25px;
+    --ll-control: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ll-speed: 0ms;
+  }
+}

@@ -1,0 +1,12 @@
+/target/
+/loralab
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+.env
+.env.*
+/secrets/
+/data/
+/exports/
+__pycache__/
