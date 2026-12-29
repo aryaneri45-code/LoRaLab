@@ -1,4 +1,4 @@
-# Ruang kerja LoRaLab
+# LoRaLab
 
 Buka [LoRaLab-Codex-UI](LoRaLab-Codex-UI/) untuk menjalankan atau mengembangkan proyek Rust. Mulai dari [panduan proyek](LoRaLab-Codex-UI/MULAI.md), lalu lihat [progres terkini](LoRaLab-Codex-UI/docs/PROGRESS.md) dan [catatan sesi](LoRaLab-Codex-UI/docs/HANDOFF.md).
 
