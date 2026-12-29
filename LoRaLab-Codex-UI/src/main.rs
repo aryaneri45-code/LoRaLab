@@ -1,3 +1,4 @@
+mod application;
 mod config;
 mod gateways;
 mod health;

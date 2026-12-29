@@ -21,13 +21,13 @@ struct Filter {
     limit: i64,
     include_frame: bool,
 }
-fn integer(s: &str, min: i64, max: i64) -> Result<i64> {
+pub fn integer(s: &str, min: i64, max: i64) -> Result<i64> {
     s.parse()
         .ok()
         .filter(|n| (min..=max).contains(n))
         .ok_or_else(|| ApiError::bad("Nilai numerik di luar rentang"))
 }
-fn timestamp(s: &str) -> Result<i64> {
+pub fn timestamp(s: &str) -> Result<i64> {
     if let Ok(n) = s.parse::<i64>() {
         return Ok(n);
     }
@@ -262,7 +262,7 @@ pub fn analytics(c: &Connection, q: &str) -> Result<Value> {
         json!({"total":n,"snapshot_id":f.snapshot,"avg_rssi":avg_rssi,"avg_snr":avg_snr,"sf":sf,"series":series,"start_ms":lo,"bucket_ms":span}),
     )
 }
-fn csv_cell(v: &Value) -> String {
+pub fn csv_cell(v: &Value) -> String {
     match v {
         Value::String(s) => {
             let prefix = if s.trim_start().starts_with(['=', '+', '-', '@'])

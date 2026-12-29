@@ -1,4 +1,4 @@
-use crate::{gateways, storage::Counters, Config, Endpoint, State};
+use crate::{application, gateways, storage::Counters, Config, Endpoint, State};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
@@ -155,6 +155,7 @@ impl Web {
                 }
                 "/icons/sprite.svg" => asset!("../design-system/icons/sprite.svg", "image/svg+xml"),
                 "/app.css" => asset!("../ui/app.css", "text/css"),
+                "/applications.js" => asset!("../ui/applications.js", "text/javascript"),
                 "/app.js" => asset!("../ui/app.js", "text/javascript"),
                 _ => None,
             };
@@ -207,6 +208,100 @@ impl Web {
                 "text/html; charset=utf-8",
                 200,
             )),
+            (&Method::Get, p @ ("/api/v1/applications" | "/api/v1/devices")) => Ok(json_response(
+                application::list(&mut self.connection(false)?, p, query)?,
+                200,
+            )),
+            (&Method::Post, "/api/v1/applications") => {
+                let body = self.read_body(req)?;
+                Ok(json_response(
+                    application::change_application(&mut self.connection(true)?, None, body)?,
+                    201,
+                ))
+            }
+            (&Method::Patch, p) if p.starts_with("/api/v1/applications/") => {
+                let id = application::positive(&p["/api/v1/applications/".len()..])?;
+                let body = self.read_body(req)?;
+                Ok(json_response(
+                    application::change_application(&mut self.connection(true)?, Some(id), body)?,
+                    200,
+                ))
+            }
+            (method, p) if p.starts_with("/api/v1/devices/") && p.ends_with("/bindings") => {
+                let device = p
+                    .strip_prefix("/api/v1/devices/")
+                    .unwrap()
+                    .strip_suffix("/bindings")
+                    .ok_or_else(ApiError::missing)?;
+                match method {
+                    Method::Get => Ok(json_response(
+                        application::bindings(&mut self.connection(false)?, device, query)?,
+                        200,
+                    )),
+                    Method::Post | Method::Patch => {
+                        let replace = method == &Method::Patch;
+                        let body = self.read_body(req)?;
+                        Ok(json_response(
+                            application::change_binding(
+                                &mut self.connection(true)?,
+                                device,
+                                replace,
+                                body,
+                                self.cfg.mode == crate::network::profile::Mode::LocalTest,
+                            )?,
+                            if replace { 200 } else { 201 },
+                        ))
+                    }
+                    _ => Err(ApiError::missing()),
+                }
+            }
+            (&Method::Get, "/api/v1/events") => Ok(json_response(
+                application::page(&mut self.connection(false)?, query, false)?,
+                200,
+            )),
+            (&Method::Get, "/api/v1/readings") => Ok(json_response(
+                application::page(&mut self.connection(false)?, query, true)?,
+                200,
+            )),
+            (&Method::Get, "/api/v1/events.csv") => {
+                application::csv(self.connection(false)?, query)
+            }
+            (method, p) if p.starts_with("/api/v1/events/") => {
+                let tail = &p["/api/v1/events/".len()..];
+                let local_test = self.cfg.mode == crate::network::profile::Mode::LocalTest;
+                match (method, tail.split_once('/')) {
+                    (Method::Get, None) => Ok(json_response(
+                        application::detail(
+                            &mut self.connection(false)?,
+                            application::positive(tail)?,
+                            query,
+                            local_test,
+                        )?,
+                        200,
+                    )),
+                    (Method::Get, Some((id, "revisions"))) => Ok(json_response(
+                        application::revisions(
+                            &mut self.connection(false)?,
+                            application::positive(id)?,
+                            query,
+                        )?,
+                        200,
+                    )),
+                    (Method::Post, Some((id, "reprocess"))) => {
+                        let body = self.read_body(req)?;
+                        Ok(json_response(
+                            application::reprocess(
+                                &mut self.connection(true)?,
+                                application::positive(id)?,
+                                body,
+                                local_test,
+                            )?,
+                            201,
+                        ))
+                    }
+                    _ => Err(ApiError::missing()),
+                }
+            }
             (&Method::Get, "/api/v1/gateways") => Ok(json_response(
                 gateways::list(&self.connection(false)?, now, self.cfg.offline_seconds)?,
                 200,

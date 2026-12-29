@@ -27,7 +27,7 @@ Tabel ini menentukan pekerjaan berikutnya. Jangan mengubah status hanya berdasar
 | V02-05 | CORE | V02-03,V02-04 | PASS | Dashboard dan analitik | [Bukti](evidence/V02-05.md) |
 | V02-06 | CORE | V02-02 | PASS | Kesehatan dan konfigurasi | [Bukti](evidence/V02-06.md) |
 | V02-07 | CORE | V02-05,V02-06 | PASS | Uji beban dan pemulihan | [Bukti](evidence/V02-07.md) |
-| V02-08 | LAB | V02-07 | WAIT | Observasi LG308 | [Menunggu salinan trafik LG308 atau akses ke tujuan sekunder resmi serta catatan pembanding](evidence/V02-08.md) |
+| V02-08 | LAB | V02-07 | PASS | Observasi LG308 | [Rekaman pasif dan pembanding ChirpStack](evidence/V02-08.md) |
 
 ## [v0.3 · Inspeksi frame LoRaWAN](releases/v0.3/prd.md)
 
@@ -49,17 +49,17 @@ Tabel ini menentukan pekerjaan berikutnya. Jangan mengubah status hanya berdasar
 | V04-04 | CORE | V04-02 | PASS | Validasi sesi tahan restart | [Bukti](evidence/V04-04.md) |
 | V04-05 | CORE | V04-03,V04-04 | PASS | Deduplikasi dan konfirmasi | [Bukti](evidence/V04-05.md) |
 | V04-06 | CORE | V04-05 | PASS | Konsol operasi | [Bukti](evidence/V04-06.md) |
-| V04-07 | LAB | V04-06 | WAIT | Join nyata Dragino | [Menunggu jendela uji yang diotorisasi, akses LG308 dan ESP32, serta profil radio terverifikasi](evidence/V04-07.md) |
+| V04-07 | LAB | V04-06 | WAIT | Join nyata Dragino | [Menunggu uji ulang SX1276 dengan urutan Aurora V3 serta jalur radio yang diotorisasi](evidence/V04-07.md) |
 
 ## [v0.5 · Aplikasi, perangkat dan DHT22](releases/v0.5/prd.md)
 
 | ID | Jenis | Syarat | Status | Pekerjaan | Catatan |
 |---|---|---|---|---|---|
-| V05-01 | CORE | - | TODO | Binding historis | - |
-| V05-02 | CORE | V05-01 | TODO | Pemisahan event | - |
-| V05-03 | CORE | V05-02 | TODO | Decoder versi pertama | - |
-| V05-04 | CORE | V05-03 | TODO | Tampilan dan histori | - |
-| V05-05 | CORE | V05-04 | TODO | Revisi dan pemulihan | - |
+| V05-01 | CORE | - | PASS | Binding historis | [Bukti](evidence/V05-01.md) |
+| V05-02 | CORE | V05-01 | PASS | Pemisahan event | [Bukti](evidence/V05-02.md) |
+| V05-03 | CORE | V05-02 | PASS | Decoder versi pertama | [Bukti](evidence/V05-03.md) |
+| V05-04 | CORE | V05-03 | PASS | Tampilan dan histori | [Bukti](evidence/V05-04.md) |
+| V05-05 | CORE | V05-04 | PASS | Revisi dan pemulihan | [Bukti](evidence/V05-05.md) |
 
 ## [v0.6 · Profil AES, SPECK dan ASCON](releases/v0.6/prd.md)
 

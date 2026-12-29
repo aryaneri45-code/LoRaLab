@@ -47,6 +47,15 @@ Untuk kembali ke monitor, hentikan proses LoRaLab dengan Ctrl+C lalu mulai ulang
   --udp-host 127.0.0.1 --udp-port 1701 --http-port 3000
 ```
 
+## Aplikasi, perangkat dan Sensor
+
+1. Buka **Aplikasi** dan buat aplikasi. Catat ID dari tabel.
+2. Buka **Perangkat**, pilih DevEUI terdaftar, masukkan ID aplikasi, lalu simpan binding. Di mode uji lokal, pilih **DHT22 fixture v1** untuk pengirim sintetis yang memakai format empat byte.
+3. Buka **Sensor** dan gunakan filter aplikasi, DevEUI atau waktu. Klik ID event untuk melihat versi decoder, FCnt, sesi dan observasi gateway. **Muat terbaru** mengambil snapshot baru. **Ekspor CSV** mengikuti filter dan snapshot yang sedang terbuka.
+4. Untuk percobaan revisi uji lokal, pilih **Simpan byte fixture untuk revisi** saat mengatur binding. Pada rincian event yang memiliki sumber tersimpan, pilih **Proses ulang fixture**. Hasil baru muncul pada riwayat revisi.
+
+Kontrak API dan contoh respons ada di [kamus data v0.5](docs/DATA.md#event-aplikasi-dan-sensor-v05).
+
 ## Pengujian kontrak v0.2 (V02-01)
 
 Server dan simulator menerima `--http-port` serta `--udp-port`. Berikan pasangan port loopback yang sama kepada keduanya. Opsi port 0 pada server meminta port bebas dari OS. Gunakan kedua port yang dicetak saat startup untuk menjalankan simulator. `UDP_HOST` tetap mengatur alamat dengar UDP. Simulator memerlukan alamat loopback.

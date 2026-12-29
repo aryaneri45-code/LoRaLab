@@ -103,19 +103,46 @@ impl Server {
         server
     }
     fn get(&self, path: &str) -> (u16, Value) {
+        self.http_json("GET", path, None)
+    }
+    fn http_json(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        let (status, body) = self.http(method, path, body);
+        (status, serde_json::from_str(&body).unwrap())
+    }
+    fn http(&self, method: &str, path: &str, body: Option<Value>) -> (u16, String) {
         let mut tcp = TcpStream::connect_timeout(&self.http, Duration::from_secs(2)).unwrap();
         tcp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        write!(
-            tcp,
-            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-        )
-        .unwrap();
+        let body = body.map_or_else(String::new, |v| v.to_string());
+        write!(tcp,
+            "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            self.http,body.len()
+        ).unwrap();
         let mut response = String::new();
         tcp.read_to_string(&mut response).unwrap();
         let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+        let body = if headers
+            .lines()
+            .any(|line| line.eq_ignore_ascii_case("Transfer-Encoding: chunked"))
+        {
+            let mut chunks = body;
+            let mut text = String::new();
+            loop {
+                let (length, rest) = chunks.split_once("\r\n").unwrap();
+                let n = usize::from_str_radix(length, 16).unwrap();
+                if n == 0 {
+                    break;
+                }
+                let (chunk, tail) = rest.split_at(n);
+                text.push_str(chunk);
+                chunks = tail.strip_prefix("\r\n").unwrap();
+            }
+            text
+        } else {
+            body.to_owned()
+        };
         (
             headers.split_whitespace().nth(1).unwrap().parse().unwrap(),
-            serde_json::from_str(body).unwrap(),
+            body,
         )
     }
     fn wait(&self, expected: impl Fn(&Value) -> bool) -> Value {
@@ -250,6 +277,7 @@ fn otaa_three_uplinks_restart_and_monitor_on_loopback() {
     fs::write(root.join("network.toml"), config).unwrap();
     let mut server = Server::start(root, "local-test");
     browser(root, &server, "network-empty");
+    browser(root, &server, "sensor-empty");
     assert_eq!(server.get("/api/v1/network?device=bad").0, 400);
     assert_eq!(server.get("/api/v1/network?device=0010000000000000").0, 404);
     assert_eq!(
@@ -258,6 +286,24 @@ fn otaa_three_uplinks_restart_and_monitor_on_loopback() {
             .unwrap()
             .len(),
         1
+    );
+
+    let (status, app) = server.http_json(
+        "POST",
+        "/api/v1/applications",
+        Some(json!({"name":"Fixture A"})),
+    );
+    assert_eq!(status, 201);
+    let app_id = app["application_id"].as_i64().unwrap();
+    assert_eq!(
+        server
+            .http_json(
+                "POST",
+                &format!("/api/v1/devices/{DEV_EUI}/bindings"),
+                Some(json!({"application_id":app_id,"profile_version":1,"retain_fixture":true}))
+            )
+            .0,
+        201
     );
 
     let start = Instant::now();
@@ -307,7 +353,7 @@ fn otaa_three_uplinks_restart_and_monitor_on_loopback() {
         .as_millis() as u64;
     sleep(Duration::from_millis(target.saturating_sub(timestamp) + 30));
     assert!(start.elapsed() < Duration::from_secs(12));
-    let first_uplink = payload(1, 1, 0, true);
+    let first_uplink = fixture::payload_with(1, 1, 0, true, Some((1, &[0x0b, 0x86, 0x20, 0x6c])));
     a.push(&server, &first_uplink, 7_000_000);
     let (ack, pkt) = a.downlink();
     assert_eq!(pkt["tmst"], 8_000_000);
@@ -335,7 +381,30 @@ fn otaa_three_uplinks_restart_and_monitor_on_loopback() {
 
     let mut server = Server::start(root, "local-test");
     a.pull(&server);
-    a.push(&server, &payload(1, 1, 2, false), 10_000_000);
+    a.push(&server, &payload(1, 1, 1, false), 9_900_000);
+    let (status, b_app) = server.http_json(
+        "POST",
+        "/api/v1/applications",
+        Some(json!({"name":"Fixture B"})),
+    );
+    assert_eq!(status, 201);
+    let b_id = b_app["application_id"].as_i64().unwrap();
+    assert_eq!(
+        server
+            .http_json(
+                "PATCH",
+                &format!("/api/v1/devices/{DEV_EUI}/bindings"),
+                Some(json!({"application_id":b_id,"profile_version":1}))
+            )
+            .0,
+        200
+    );
+    sleep(Duration::from_millis(5));
+    a.push(
+        &server,
+        &fixture::payload_with(1, 1, 2, false, Some((1, &[0xff, 0x83, 0, 0]))),
+        10_000_000,
+    );
     a.push(&server, &join, 10_000_001);
     a.quiet();
     let data = server
@@ -349,7 +418,113 @@ fn otaa_three_uplinks_restart_and_monitor_on_loopback() {
     assert_eq!(accepted, 3);
     assert_eq!(data["sessions"][0]["fcnt_down_next"], 1);
     assert_eq!(data["joins"][2]["status"], "archived_device");
+    let (_, events) = server.get(&format!("/api/v1/events?application_id={app_id}&limit=1"));
+    assert_eq!(events["total"], 2);
+    assert_eq!(events["items"][0]["decode_status"], "invalid");
+    let snapshot = events["snapshot_id"].as_i64().unwrap();
+    let (_, next) = server.get(&format!(
+        "/api/v1/events?application_id={app_id}&limit=1&page=2&snapshot_id={snapshot}"
+    ));
+    let oldest = &next["items"][0];
+    assert_eq!(oldest["profile_version"], 1);
+    assert_eq!(oldest["temperature_c"], 29.5);
+    let from = oldest["received_at"].as_i64().unwrap();
+    let (status, valid) = server.get(&format!(
+        "/api/v1/readings?application_id={app_id}&from={from}&snapshot_id={snapshot}"
+    ));
+    assert_eq!(status, 200);
+    assert_eq!(valid["total"], 1);
+    assert_eq!(oldest["fcnt"], 0);
+    assert_eq!(oldest["session_id"], 1);
+    let event_id = oldest["event_id"].as_i64().unwrap();
+    let (status, detail) = server.get(&format!("/api/v1/events/{event_id}"));
+    assert_eq!(status, 200);
+    assert_eq!(detail["observations"]["total"], 2);
+    assert_eq!(
+        detail["observations"]["items"][0]["gateway_eui"],
+        "00000000000000a1"
+    );
+    assert_eq!(
+        detail["observations"]["items"][1]["gateway_eui"],
+        "00000000000000a2"
+    );
+    let (status, csv_a) = server.http(
+        "GET",
+        &format!("/api/v1/events.csv?application_id={app_id}&from={from}&snapshot_id={snapshot}"),
+        None,
+    );
+    assert_eq!(status, 200);
+    assert_eq!(csv_a.lines().count(), 3);
+    assert!(csv_a.contains("29.5,83.0"));
+    assert!(!csv_a.contains("-1.25"));
+    let (status, csv_b) = server.http(
+        "GET",
+        &format!("/api/v1/events.csv?application_id={b_id}"),
+        None,
+    );
+    assert_eq!(status, 200);
+    assert_eq!(csv_b.lines().count(), 2);
+    assert!(csv_b.contains("-1.25,0.0"));
+    assert!(!csv_b.contains("29.5"));
+    assert_eq!(server.get("/api/v1/events?from=2&to=1").0, 400);
+    assert_eq!(
+        server
+            .get(&format!("/api/v1/events?from={from}&to={from}"))
+            .1["total"],
+        0
+    );
     browser(root, &server, "network-data");
+    browser(root, &server, "sensor-data");
+    // Rebind to metadata only without changing the first two historical results.
+    assert_eq!(
+        server
+            .http_json(
+                "PATCH",
+                &format!("/api/v1/devices/{DEV_EUI}/bindings"),
+                Some(json!({"application_id":b_id}))
+            )
+            .0,
+        200
+    );
+    let endpoint = format!("/api/v1/events/{event_id}/reprocess");
+    let input = json!({"expected_revision":1});
+    let (status, revised) = server.http_json("POST", &endpoint, Some(input.clone()));
+    assert_eq!(status, 201);
+    assert_eq!(revised["revision"], 2);
+    assert_eq!(revised["application_id"], app_id);
+    assert_eq!(revised["temperature_c"], 29.5);
+    assert_eq!(
+        server.http_json("POST", &endpoint, Some(input.clone())).1["code"],
+        "REVISION_CHANGED"
+    );
+    let (_, detail) = server.get(&format!("/api/v1/events/{event_id}?snapshot_id={snapshot}"));
+    assert_eq!(detail["revision"], 1);
+    let (_, history) = server.get(&format!("/api/v1/events/{event_id}/revisions"));
+    assert_eq!(history["total"], 2);
+    assert_eq!(history["items"][0]["revision"], 2);
+    assert_eq!(history["items"][1]["revision"], 1);
+    let (_, pinned) = server.http(
+        "GET",
+        &format!("/api/v1/events.csv?application_id={app_id}&from={from}&snapshot_id={snapshot}"),
+        None,
+    );
+    assert_eq!(pinned, csv_a);
+    let (_, new_export) = server.http(
+        "GET",
+        &format!("/api/v1/events.csv?application_id={app_id}"),
+        None,
+    );
+    assert_ne!(new_export, csv_a);
+    assert_eq!(new_export.lines().count(), csv_a.lines().count());
+    let (_, event_b) = server.get(&format!("/api/v1/events?application_id={b_id}"));
+    let event_b_id = event_b["items"][0]["event_id"].as_i64().unwrap();
+    let (status, missing) = server.http_json(
+        "POST",
+        &format!("/api/v1/events/{event_b_id}/reprocess"),
+        Some(input),
+    );
+    assert_eq!(status, 409);
+    assert_eq!(missing["code"], "FIXTURE_UNAVAILABLE");
     server.stop();
 
     let mut monitor = Server::start(root, "monitor");
@@ -363,6 +538,16 @@ fn otaa_three_uplinks_restart_and_monitor_on_loopback() {
             .unwrap()
             .len(),
         1
+    );
+    assert_eq!(
+        monitor.get(&format!("/api/v1/events/{event_id}")).1["revision"],
+        2
+    );
+    assert_eq!(
+        monitor
+            .http_json("POST", &endpoint, Some(json!({"expected_revision":2})))
+            .0,
+        409
     );
     monitor.stop();
     let db = Connection::open(root.join("loralab.sqlite3")).unwrap();
@@ -453,7 +638,7 @@ fn schema_2_copy_upgrades_atomically_and_a_failed_write_cannot_schedule() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
             .unwrap(),
-        3
+        4
     );
     db.execute_batch(
         "CREATE TRIGGER fail_join BEFORE INSERT ON join_requests BEGIN

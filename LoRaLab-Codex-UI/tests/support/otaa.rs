@@ -28,6 +28,16 @@ pub(crate) fn request(eui: &str, nonce: u16, key: AES128Key) -> Vec<u8> {
 }
 
 pub(crate) fn payload(session: u32, nonce: u16, counter: u32, confirmed: bool) -> Vec<u8> {
+    payload_with(session, nonce, counter, confirmed, Some((1, &[30, 10])))
+}
+
+pub(crate) fn payload_with(
+    session: u32,
+    nonce: u16,
+    counter: u32,
+    confirmed: bool,
+    data: Option<(u8, &[u8])>,
+) -> Vec<u8> {
     let root = key();
     let addr = "00000101".parse().unwrap();
     let join = JOIN_EUI.parse().unwrap();
@@ -50,12 +60,15 @@ pub(crate) fn payload(session: u32, nonce: u16, counter: u32, confirmed: bool) -
                 f_cnt: counter,
                 f_opts: lrwn::MACCommandSet::new(Vec::new()),
             },
-            f_port: Some(1),
-            frm_payload: Some(FRMPayload::Raw(vec![30, 10])),
+            f_port: data.map(|(port, _)| port),
+            frm_payload: data.map(|(_, bytes)| FRMPayload::Raw(bytes.to_vec())),
         }),
         mic: None,
     };
-    phy.encrypt_frm_payload(&app).unwrap();
+    if let Some((port, _)) = data {
+        phy.encrypt_frm_payload(if port == 0 { &nwk } else { &app })
+            .unwrap();
+    }
     phy.set_uplink_data_mic(MACVersion::LoRaWAN1_0, 0, 0, 0, &nwk, &nwk)
         .unwrap();
     phy.to_vec().unwrap()

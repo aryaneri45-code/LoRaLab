@@ -64,6 +64,97 @@ def make_legacy_db(path):
         """)
 
 class Application(unittest.TestCase):
+    def test_application_binding_history(self):
+        with tempfile.TemporaryDirectory(prefix="binding test ") as root:
+            db = Path(root) / "loralab.sqlite3"
+            with server(root):
+                pass
+            with sqlite3.connect(db) as conn:
+                conn.executescript("""
+                    INSERT INTO device_profiles VALUES('fixture','local-test','{}');
+                    INSERT INTO devices(dev_eui,join_eui,dev_addr,profile_id,key_ref,archived)
+                    VALUES('0000000000000001','0000000000000002','00000001','fixture','test-ref',0);
+                """)
+            with server(root) as (_, http):
+                def write(method, path, payload, status):
+                    req = urllib.request.Request(f"http://127.0.0.1:{http}/api/v1{path}",
+                                                 data=json.dumps(payload).encode(), method=method,
+                                                 headers={"Content-Type": "application/json"})
+                    try:
+                        result = urllib.request.urlopen(req, timeout=5)
+                    except urllib.error.HTTPError as error:
+                        result = error
+                    with result:
+                        self.assertEqual(result.code, status)
+                        return json.load(result)
+
+                a = write("POST", "/applications", {"name": "A"}, 201)["application_id"]
+                b = write("POST", "/applications", {"name": "B"}, 201)["application_id"]
+                path = "/devices/0000000000000001/bindings"
+                first = write("POST", path, {"application_id": a}, 201)
+                write("POST", path, {"application_id": b}, 409)
+                second = write("PATCH", path, {"application_id": b}, 200)
+                duplicate = write("PATCH", path, {"application_id": b}, 200)
+                self.assertEqual(duplicate["binding_id"], second["binding_id"])
+                rows = get(http, "/api/v1" + path)["items"]
+                self.assertEqual([r["application_id"] for r in rows], [b, a])
+                self.assertEqual(rows[1]["valid_to"], second["valid_from"])
+                self.assertGreater(second["valid_from"], first["valid_from"])
+                write("PATCH", f"/applications/{b}", {"archived": True}, 200)
+                write("POST", path, {"application_id": b}, 409)
+                write("PATCH", f"/applications/{a}", {"name": "A baru"}, 200)
+            with server(root) as (_, http):
+                rows = get(http, "/api/v1" + path)["items"]
+                self.assertEqual([r["application_id"] for r in rows], [b, a])
+                self.assertIsNotNone(rows[0]["valid_to"])
+
+    def test_v4_migration_rollback_and_restart(self):
+        with tempfile.TemporaryDirectory(prefix="schema v4 test ") as root:
+            source = Path(root) / "source-v3.sqlite3"
+            target = Path(root) / "loralab.sqlite3"
+            config = Path(root) / "fixture.toml"
+            config.touch()
+            make_legacy_db(source)
+            src = Path(__file__).resolve().parent.parent / "src"
+            with contextlib.closing(sqlite3.connect(source)) as db, contextlib.closing(sqlite3.connect(target)) as copy:
+                db.executescript((src / "schema_v2.sql").read_text() + (src / "schema_v3.sql").read_text())
+                db.executescript("""
+                    INSERT INTO schema_migrations VALUES(2,2),(3,3);
+                    INSERT INTO device_profiles VALUES('fixture','local-test','{}');
+                    INSERT INTO devices(dev_eui,join_eui,dev_addr,profile_id,key_ref,archived,last_dev_nonce)
+                    VALUES('0000000000000001','0000000000000002','00000001','fixture','test-ref',0,7);
+                    INSERT INTO network_sessions(id,dev_eui,dev_nonce,state,created_at,fcnt_up)
+                    VALUES(1,'0000000000000001',7,'active',1,4);
+                    INSERT INTO logical_frames VALUES(1,1,4,42,1,zeroblob(32),0,1,1);
+                    INSERT INTO uplink_decisions VALUES(42,1,'accepted');
+                """)
+                db.backup(copy)
+                copy.executescript("""
+                    CREATE TRIGGER fail_v4 BEFORE INSERT ON schema_migrations WHEN new.version=4
+                    BEGIN SELECT RAISE(ABORT,'fixture migration v4'); END;
+                """)
+            failed = subprocess.run([BIN, "server", "--mode", "monitor", "--data-dir", root,
+                                     "--config", str(config), "--udp-port", "0", "--http-port", "0"],
+                                    capture_output=True, env=ENV, text=True, timeout=10)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("fixture migration v4", failed.stderr)
+            with contextlib.closing(sqlite3.connect(target)) as copy:
+                self.assertEqual(copy.execute("PRAGMA user_version").fetchone(), (3,))
+                self.assertEqual(copy.execute("SELECT name FROM sqlite_master WHERE name='app_events'").fetchone(), None)
+                self.assertEqual(copy.execute("SELECT fcnt_up FROM network_sessions").fetchone(), (4,))
+                copy.execute("DROP TRIGGER fail_v4")
+            for _ in range(2):
+                with server(root, "--config", str(config), "--mode", "monitor") as (_, http):
+                    self.assertEqual(get(http, "/api/v1/events")["total"], 0)
+                    self.assertEqual(get(http, "/api/v1/receptions/42")["id"], 42)
+                with contextlib.closing(sqlite3.connect(target)) as copy:
+                    self.assertEqual(copy.execute("PRAGMA user_version").fetchone(), (4,))
+                    self.assertEqual(copy.execute("SELECT fcnt_up FROM network_sessions").fetchone(), (4,))
+                    self.assertEqual(copy.execute("PRAGMA foreign_key_check").fetchall(), [])
+                    self.assertEqual(copy.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+            with contextlib.closing(sqlite3.connect(source)) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (3,))
+
     def test_configuration(self):
         with tempfile.TemporaryDirectory(prefix="config test ") as root:
             config = Path(root)/"loralab"/"config.toml"
@@ -293,8 +384,8 @@ class Application(unittest.TestCase):
                     self.assertEqual(row["mic_status"], "not_checked")
                     for key in row.keys()[4:]:
                         self.assertEqual(row[key], case["expected"].get(key), (case["name"], key))
-                self.assertEqual(c.execute("SELECT count(*) FROM schema_migrations").fetchone()[0], 3)
-                self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 3)
+                self.assertEqual(c.execute("SELECT count(*) FROM schema_migrations").fetchone()[0], 4)
+                self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 4)
                 self.assertEqual(c.execute("PRAGMA integrity_check").fetchone()[0], "ok")
                 self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(c.execute("SELECT crc FROM receptions WHERE id=43").fetchone()[0], -1)
@@ -400,7 +491,7 @@ class Application(unittest.TestCase):
             with sqlite3.connect(copy/db.name) as con:
                 self.assertEqual(con.execute("SELECT COUNT(*) FROM receptions").fetchone(),(4,))
                 self.assertEqual(con.execute("SELECT COUNT(*) FROM sessions").fetchone(),(2,))
-                self.assertEqual(con.execute("SELECT count(*) FROM schema_migrations").fetchone(),(3,))
+                self.assertEqual(con.execute("SELECT count(*) FROM schema_migrations").fetchone(),(4,))
                 self.assertEqual(con.execute("pragma integrity_check").fetchone(),("ok",))
 
 if __name__ == "__main__":

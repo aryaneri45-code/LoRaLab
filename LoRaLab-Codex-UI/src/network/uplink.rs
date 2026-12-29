@@ -1,7 +1,7 @@
 use super::{profile::NetworkConfig, transport::Downlink, Secrets};
 use lrwn::{
-    keys, AES128Key, DevAddr, FCtrl, FType, MACCommandSet, MACPayload, MACVersion, Major, Payload,
-    PhyPayload, EUI64, FHDR, MHDR,
+    keys, AES128Key, DevAddr, FCtrl, FRMPayload, FType, MACCommandSet, MACPayload, MACVersion,
+    Major, Payload, PhyPayload, EUI64, FHDR, MHDR,
 };
 use rusqlite::{params, Connection, Transaction};
 use sha2::{Digest, Sha256};
@@ -213,6 +213,33 @@ pub fn receive(
     )?;
     let frame = tx.last_insert_rowid();
     record(tx, reception, Some(frame), "accepted")?;
+    crate::application::ingest(tx, frame, || {
+        if cfg.mode != super::profile::Mode::LocalTest || port != Some(1) || !application_eligible {
+            return None;
+        }
+        let device = cfg.active_device(&eui)?;
+        let app_key = keys::get_app_s_key(
+            false,
+            secrets.get(&device.key_ref)?,
+            &cfg.profile.net_id.parse().ok()?,
+            &device.join_eui.parse().ok()?,
+            session.id as u32,
+            session.dev_nonce,
+        )
+        .ok()?;
+        let Payload::MACPayload(mac) = &mut phy.payload else {
+            return None;
+        };
+        mac.fhdr.f_cnt = counter;
+        phy.decrypt_frm_payload(&app_key).ok()?;
+        match phy.payload {
+            Payload::MACPayload(MACPayload {
+                frm_payload: Some(FRMPayload::Raw(bytes)),
+                ..
+            }) => Some(bytes),
+            _ => None,
+        }
+    })?;
     if confirmed {
         confirmation(tx, session.id, frame, reception, dev_addr, &key)
     } else {
@@ -314,6 +341,189 @@ pub(super) mod tests {
         assert_eq!(continue_counter(Some(65535), 65535), Some(65535));
         assert_eq!(continue_counter(Some(65536), 65535), None);
         assert_eq!(continue_counter(Some(u32::MAX), 0), None);
+    }
+
+    #[test]
+    fn application_events_follow_historical_binding() {
+        let mut c = Connection::open_in_memory().unwrap();
+        memory_db(&c);
+        let (cfg, secrets) = fixture();
+        let tx = c.transaction().unwrap();
+        provision(&tx, &cfg).unwrap();
+        for rx in 1..=4 {
+            observation(&tx, rx);
+        }
+        pending(&tx, 1, 1, 1);
+        tx.execute_batch("INSERT INTO applications(id,name,created_at) VALUES(1,'A',1),(2,'B',1);")
+            .unwrap();
+        receive(&tx, &cfg, &secrets, 2, 6, &payload(1, 1, 0, false)).unwrap();
+        tx.execute(
+            "INSERT INTO device_bindings(device_id,application_id,valid_from) VALUES(?,1,7)",
+            [DEV_EUI],
+        )
+        .unwrap();
+        receive(&tx, &cfg, &secrets, 3, 7, &payload(1, 1, 1, false)).unwrap();
+        assert!(tx
+            .execute(
+                "INSERT INTO device_bindings(device_id,application_id,valid_from) VALUES(?,2,7)",
+                [DEV_EUI]
+            )
+            .is_err());
+        tx.execute("UPDATE device_bindings SET valid_to=8 WHERE id=1", [])
+            .unwrap();
+        assert!(tx.execute("INSERT INTO device_bindings(device_id,application_id,valid_from,valid_to) VALUES(?,2,6,8)",[DEV_EUI]).is_err());
+        tx.execute(
+            "INSERT INTO device_bindings(device_id,application_id,valid_from) VALUES(?,2,8)",
+            [DEV_EUI],
+        )
+        .unwrap();
+        receive(&tx, &cfg, &secrets, 4, 8, &payload(1, 1, 2, false)).unwrap();
+        tx.commit().unwrap();
+        for (app, counter) in [(1, 1), (2, 2)] {
+            let result =
+                crate::application::page(&mut c, &format!("application_id={app}"), false).unwrap();
+            assert_eq!(result["total"], 1);
+            assert_eq!(result["items"][0]["fcnt"], counter);
+        }
+    }
+
+    #[test]
+    fn application_events_distinguish_ports_and_require_valid_uplink() {
+        use crate::otaa_fixture::payload_with;
+        let mut c = Connection::open_in_memory().unwrap();
+        memory_db(&c);
+        let (cfg, secrets) = fixture();
+        let tx = c.transaction().unwrap();
+        provision(&tx, &cfg).unwrap();
+        for rx in 1..=6 {
+            observation(&tx, rx);
+        }
+        pending(&tx, 1, 1, 1);
+        tx.execute("INSERT INTO applications VALUES(1,'A',1,NULL)", [])
+            .unwrap();
+        tx.execute(
+            "INSERT INTO device_bindings(device_id,application_id,valid_from) VALUES(?,1,1)",
+            [DEV_EUI],
+        )
+        .unwrap();
+        for (counter, input) in [
+            None,
+            Some((0, &[2][..])),
+            Some((1, &[1][..])),
+            Some((2, &[1][..])),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            receive(
+                &tx,
+                &cfg,
+                &secrets,
+                counter as i64 + 2,
+                counter as u64 + 6,
+                &payload_with(1, 1, counter as u32, false, input),
+            )
+            .unwrap();
+        }
+        receive(&tx, &cfg, &secrets, 6, 10, &payload(2, 2, 4, false)).unwrap();
+        tx.commit().unwrap();
+        let data = crate::application::page(&mut c, "", false).unwrap();
+        assert_eq!(data["total"], 4);
+        let status = data["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["fport"].as_u64(),
+                    r["decode_status"].as_str().unwrap(),
+                    r["reason"].as_str().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            status,
+            [
+                (Some(2), "deferred", "unsupported_application_port"),
+                (Some(1), "deferred", "application_profile_required"),
+                (Some(0), "skipped", "mac_command"),
+                (None, "skipped", "no_fport")
+            ]
+        );
+    }
+
+    #[test]
+    fn dht22_fixture_decodes_after_mic_and_drops_plaintext_by_default() {
+        use crate::otaa_fixture::payload_with;
+        let mut c = Connection::open_in_memory().unwrap();
+        memory_db(&c);
+        let (cfg, secrets) = fixture();
+        let tx = c.transaction().unwrap();
+        provision(&tx, &cfg).unwrap();
+        for rx in 1..=7 {
+            observation(&tx, rx);
+        }
+        pending(&tx, 1, 1, 1);
+        tx.execute("INSERT INTO applications VALUES(1,'A',1,NULL)", [])
+            .unwrap();
+        tx.execute(
+            "INSERT INTO device_bindings(device_id,application_id,profile_version,valid_from)
+            VALUES(?,1,1,1)",
+            [DEV_EUI],
+        )
+        .unwrap();
+        for (counter, input) in [
+            [0x0b, 0x86, 0x20, 0x6c].as_slice(),
+            &[0xff, 0x83, 0, 0],
+            &[0, 0, 0x27, 0x10],
+            &[0, 0, 0x27, 0x11],
+            &[0, 0, 0],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            receive(
+                &tx,
+                &cfg,
+                &secrets,
+                counter as i64 + 2,
+                counter as u64 + 6,
+                &payload_with(1, 1, counter as u32, false, Some((1, input))),
+            )
+            .unwrap();
+        }
+        receive(
+            &tx,
+            &cfg,
+            &secrets,
+            7,
+            11,
+            &payload_with(2, 2, 5, false, Some((1, &[0, 0, 0, 0]))),
+        )
+        .unwrap();
+        assert_eq!(
+            tx.query_row("SELECT count(*) FROM retained_fixtures", [], |r| r
+                .get::<_, u64>(0))
+                .unwrap(),
+            0
+        );
+        tx.commit().unwrap();
+        let data = crate::application::page(&mut c, "", false).unwrap();
+        assert_eq!(data["total"], 5);
+        let rows = data["items"].as_array().unwrap();
+        assert_eq!(rows[0]["reason"], "invalid_sensor_length");
+        assert_eq!(rows[0]["sensor_bytes"], 3);
+        assert_eq!(rows[1]["reason"], "humidity_out_of_range");
+        for (row, t, rh) in [
+            (&rows[2], 0.0, 100.0),
+            (&rows[3], -1.25, 0.0),
+            (&rows[4], 29.5, 83.0),
+        ] {
+            assert_eq!(row["decode_status"], "decoded");
+            assert_eq!(row["temperature_c"], t);
+            assert_eq!(row["humidity_pct"], rh);
+            assert_eq!(row["sensor_bytes"], 4);
+        }
     }
 
     #[test]

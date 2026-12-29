@@ -15,3 +15,8 @@ nav{display:grid;gap:5px}.ll nav a{display:flex;align-items:center;gap:12px;text
 .network-panel .ll-field{max-width:100%}
 .network-panel code{overflow-wrap:anywhere}
 .network-panel .ll-scroll{max-height:25rem}
+
+.ll #sensor-dialog,.ll #binding-dialog{width:min(730px,94vw);max-height:calc(100dvh - 24px);overflow:auto}
+#application-form .ll-field,#binding-form .ll-field,#sensor-filter .ll-field{max-width:100%}
+#binding-title{overflow-wrap:anywhere}
+@media(min-width:821px){aside{overflow-y:auto}}

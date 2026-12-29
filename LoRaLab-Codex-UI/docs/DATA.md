@@ -76,6 +76,49 @@ Transport Semtech UDP mendekode Base64 `rxpk.data` sekali. Setelah ukuran cocok 
 - `logical_frames` unik pada (`network_session_id`, `fcnt_up`). `uplink_decisions` menautkan observasi sah dan pengulangan yang diizinkan ke frame yang sama. Frame dengan muatan aplikasi pada FPort 1–223 membawa penanda kelayakan. Tidak ada PHYPayload, FRMPayload atau materi kunci di respons jaringan. Metadata parser v0.3 tetap menggunakan `mic_status=not_checked` pada lapisan inspeksi.
 - Migrasi v3 menambah tabel jaringan dalam transaksi peningkatan skema, termasuk saat memulai dari skema 1 atau 2. Cadangan dari masa sebelum perubahan hanya dapat mengembalikan keadaan penghitung pada waktu cadangan. Gunakan mode monitor untuk memeriksa cadangan yang lebih lama.
 
+## Event aplikasi dan sensor v0.5
+
+| Metode dan rute | Perilaku |
+|---|---|
+| `GET /api/v1/applications`, `GET /api/v1/devices` | Daftar aplikasi dan perangkat jaringan dengan status arsip serta binding terbuka. |
+| `POST /api/v1/applications`, `PATCH /api/v1/applications/{id}` | Buat atau ubah `name`. Arsipkan dengan `{"archived":true}`. Arsip mengakhiri binding terbuka dan mempertahankan riwayat. |
+| `GET /api/v1/devices/{DevEUI}/bindings` | Daftar periode binding, dari yang terbaru, termasuk yang telah berakhir. |
+| `POST /api/v1/devices/{DevEUI}/bindings`, `PATCH /api/v1/devices/{DevEUI}/bindings` | POST membuat binding awal dan mengembalikan `409 BINDING_OVERLAP` jika masih ada binding aktif. PATCH menutup periode lama dan membuka yang baru secara atomik. Kirim `application_id:null` di PATCH untuk mengakhiri binding. Bidang opsional `profile_version:1` mengaktifkan fixture DHT22 di mode uji lokal. |
+| `GET /api/v1/events`, `GET /api/v1/readings` | Daftar event dengan hasil aktif dalam snapshot. Daftar pembacaan hanya memuat hasil decoder sah. |
+| `GET /api/v1/events/{id}`, `GET /api/v1/events/{id}/revisions` | Detail hasil hingga `snapshot_id` dan daftar revisi. Detail berisi `observations` yang bisa dipaginasi serta status ketersediaan sumber pemrosesan ulang. |
+| `GET /api/v1/events.csv` | Ekspor semua halaman untuk filter dan snapshot event yang sama, dengan kolom versi decoder, revisi, status dan satuan. |
+| `POST /api/v1/events/{id}/reprocess` | Di mode uji lokal, kirim `expected_revision` yang tampil pada detail. Fixture yang masih tersimpan menghasilkan revisi baru dengan decoder asal. Konflik revisi atau sumber hilang mengembalikan 409. |
+
+- Daftar memakai `items`, `total`, `page` dan `limit`. Ukuran bawaan 50 dan maksimum 200. Rute event, pembacaan dan CSV berbagi filter `application_id`, `device_id` (DevEUI), `from`, `to` dan `snapshot_id`. Waktu mulai inklusif dan akhir eksklusif. Kolom `received_at` memakai UTC milidetik, dengan padanan ISO 8601 di `received_at_utc`.
+- Satu `event_id` sama dengan ID frame logisnya. Binding berlaku pada interval `[valid_from, valid_to)` dan dipilih pada penerimaan pertama. Frame sah tanpa binding melewati lapisan aplikasi. Setiap event mempertahankan `application_id`, `session_id`, `device_id`, `fcnt`, `fport` dan `first_reception_id`. Detail menautkan setiap penerimaan yang berkorelasi melalui ID penerimaan dan EUI gateway.
+- FPort kosong dan 0 berstatus `skipped`. Port aplikasi yang belum didukung atau FPort 1 tanpa profil yang tersedia berstatus `deferred`. Decoder versi 1 menerima empat byte big-endian, menyimpan suhu bertanda dalam seperseratus °C dan kelembapan dalam seperseratus persen RH. Panjang salah atau RH di atas 100 persen berstatus `invalid`. Nilai keluar sebagai `temperature_c` dan `humidity_pct`, keduanya null jika pembacaan gagal. Opsi fixture memakai uplink lokal yang lolos validasi jaringan. Format untuk firmware lapangan memerlukan profil yang telah diverifikasi.
+- `revision` dimulai dari 1. `snapshot_id` adalah batas ID hasil pemrosesan untuk menstabilkan filter, halaman dan CSV meski event bertambah atau diproses ulang. Grafik Sensor memakai event pada halaman aktif dan memberi celah pada nilai kosong. Ekspor mencakup seluruh halaman dalam snapshot filter tersebut.
+- Retensi plaintext fixture bawaan mati. `retain_fixture:true` pada binding profil 1 mengizinkan penyimpanan byte fixture lokal yang tervalidasi untuk percobaan revisi. API dan CSV hanya menyajikan metadata dan nilai terurai. Mode monitor dan radio tidak bisa memproses ulang fixture. Jika byte telah dilepas, rute revisi memberi `409 FIXTURE_UNAVAILABLE`.
+- Skema 4 menambah tabel aplikasi, binding, profil decoder, event, pembacaan dan retensi fixture dalam satu migrasi. Frame sebelum migrasi masih tersedia di histori jaringan. Event aplikasi dibuat saat ada binding efektif, sehingga migrasi tidak mengisi event historis secara retroaktif.
+
+Contoh event sintetis untuk fixture `0b86206c`:
+
+```json
+{
+  "event_id": 1,
+  "logical_frame_id": 1,
+  "session_id": 1,
+  "device_id": "0102030405060708",
+  "application_id": 1,
+  "profile_version": 1,
+  "revision": 1,
+  "fport": 1,
+  "fcnt": 0,
+  "received_at": 1798531200000,
+  "decode_status": "decoded",
+  "reason": null,
+  "sensor_bytes": 4,
+  "temperature_c": 29.5,
+  "humidity_pct": 83.0,
+  "source": "simulator"
+}
+```
+
 ## Contoh audit metrik
 
 Satu PUSH_DATA berisi dua rxpk sah sehingga push bertambah satu dan total dua. Jika kedua observasi terhubung ke satu frame logis, hanya ada satu event aplikasi. Bila benchmark mengulang dekripsi 100 kali, jumlah sampel paket tetap satu. Sebelum denominator pengirim terverifikasi tersedia, PDR harus kosong.

@@ -106,7 +106,7 @@ impl Writer {
                 )
                 .map_err(db_error)?;
             }
-            1..=3 => {
+            1..=4 => {
                 tx.query_row(
                     "SELECT version FROM schema_migrations WHERE version=?",
                     [version],
@@ -134,6 +134,15 @@ impl Writer {
                 .map_err(db_error)?;
             tx.execute(
                 "INSERT INTO schema_migrations VALUES(3,?)",
+                [crate::now_ms()],
+            )
+            .map_err(db_error)?;
+        }
+        if version < 4 {
+            tx.execute_batch(include_str!("schema_v4.sql"))
+                .map_err(db_error)?;
+            tx.execute(
+                "INSERT INTO schema_migrations VALUES(4,?)",
                 [crate::now_ms()],
             )
             .map_err(db_error)?;

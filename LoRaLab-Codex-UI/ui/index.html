@@ -1,6 +1,6 @@
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LoRaLab · Monitor gateway</title>
 <link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/components.css"><link rel="stylesheet" href="/app.css"></head><body class="ll">
-<aside><a class="brand" href="#ringkasan"><img src="/icons/loralab.svg" alt="">LoRaLab</a><button id="menu" class="ll-btn" aria-expanded="false" aria-controls="navigation">Menu</button><nav id="navigation"><a href="#ringkasan"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-grid"/></svg>Ringkasan</a><a href="#gateway"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-radio"/></svg>Gateway</a><a href="#langsung"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-signal"/></svg>Paket langsung</a><a href="#riwayat"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-table"/></svg>Riwayat</a><a href="#analitik"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-chart"/></svg>Analitik</a><a href="#sistem"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-pulse"/></svg>Monitor sistem</a><a href="#jaringan"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-link"/></svg>Jaringan</a><a href="#pengaturan"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-layers"/></svg>Pengaturan</a></nav></aside>
+<aside><a class="brand" href="#ringkasan"><img src="/icons/loralab.svg" alt="">LoRaLab</a><button id="menu" class="ll-btn" aria-expanded="false" aria-controls="navigation">Menu</button><nav id="navigation"><a href="#ringkasan"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-grid"/></svg>Ringkasan</a><a href="#gateway"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-radio"/></svg>Gateway</a><a href="#langsung"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-signal"/></svg>Paket langsung</a><a href="#riwayat"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-table"/></svg>Riwayat</a><a href="#analitik"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-chart"/></svg>Analitik</a><a href="#sistem"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-pulse"/></svg>Monitor sistem</a><a href="#jaringan"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-link"/></svg>Jaringan</a><a href="#aplikasi"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-grid"/></svg>Aplikasi</a><a href="#perangkat"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-link"/></svg>Perangkat</a><a href="#sensor"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-chart"/></svg>Sensor</a><a href="#pengaturan"><svg class="ll-ico" aria-hidden="true"><use href="/icons/sprite.svg#ll-layers"/></svg>Pengaturan</a></nav></aside>
 <div class="workspace"><header><span id="info"></span><div class="ll-row"><span class="ll-pill warn" id="network-mode" hidden></span><span class="ll-pill" id="status" role="status">Menghubungkan…</span><button class="ll-btn" id="theme" aria-label="Ganti tema">Tema gelap</button></div></header><main>
 <h1 id="screen" tabindex="-1">Ringkasan</h1>
 <section class="metrics" data-pages="ringkasan langsung">
@@ -70,6 +70,70 @@
     <tbody id="network-uplinks"></tbody>
   </table></div>
 </section>
+<section class="ll-card ll-stack" data-pages="aplikasi" hidden>
+  <h2>Daftar aplikasi</h2>
+  <form class="filters" id="application-form">
+    <label class="ll-label">Nama aplikasi<input class="ll-field" name="name" maxlength="120" required></label>
+    <button class="ll-btn primary" type="submit">Buat aplikasi</button>
+    <button class="ll-btn" type="button" id="application-cancel" hidden>Batal</button>
+  </form>
+  <p id="application-message" role="status"></p>
+  <div class="ll-scroll" role="region" aria-label="Daftar aplikasi" tabindex="0">
+    <table class="ll-table"><thead><tr><th scope="col">ID</th><th scope="col">Nama</th><th scope="col">Status</th><th scope="col">Tindakan</th></tr></thead><tbody id="application-rows"></tbody></table>
+  </div>
+  <div class="ll-between">
+    <button class="ll-btn" id="application-prev" disabled>Sebelumnya</button>
+    <small id="application-page" role="status">Memuat aplikasi…</small>
+    <button class="ll-btn" id="application-next" disabled>Berikutnya</button>
+  </div>
+</section>
+<section class="ll-card ll-stack" data-pages="perangkat" hidden>
+  <h2>Binding perangkat</h2>
+  <form class="filters" id="binding-form">
+    <label class="ll-label">DevEUI<input class="ll-field ll-num" name="device" required pattern="[0-9a-fA-F]{16}" maxlength="16"></label>
+    <label class="ll-label">ID aplikasi<input class="ll-field" name="application" type="number" min="1" step="1" required></label>
+    <label class="ll-label">Decoder<select class="ll-field" name="decoder"><option value="">Metadata saja</option><option value="1" disabled>DHT22 fixture v1</option></select></label>
+    <label class="ll-label" id="fixture-retention" hidden><span><input type="checkbox" name="retain_fixture" disabled> Simpan byte fixture untuk revisi</span></label>
+    <button class="ll-btn primary">Simpan binding</button>
+  </form>
+  <a href="#aplikasi">Lihat ID di daftar aplikasi</a>
+  <p id="binding-message" role="status"></p>
+  <div class="ll-scroll" role="region" aria-label="Perangkat terdaftar" tabindex="0">
+    <table class="ll-table"><thead><tr><th scope="col">DevEUI</th><th scope="col">Status</th><th scope="col">ID aplikasi</th><th scope="col">Decoder</th><th scope="col">Tindakan</th></tr></thead><tbody id="binding-rows"></tbody></table>
+  </div>
+  <div class="ll-between">
+    <button class="ll-btn" id="binding-prev" disabled>Sebelumnya</button>
+    <small id="binding-page" role="status">Memuat perangkat…</small>
+    <button class="ll-btn" id="binding-next" disabled>Berikutnya</button>
+  </div>
+</section>
+<section class="ll-card ll-stack" data-pages="sensor" hidden>
+  <h2>Riwayat sensor</h2>
+  <form class="filters" id="sensor-filter">
+    <label class="ll-label">ID aplikasi<input class="ll-field" name="application_id" type="number" min="1" step="1"></label>
+    <label class="ll-label">DevEUI<input class="ll-field ll-num" name="device_id" pattern="[0-9a-fA-F]{16}" maxlength="16"></label>
+    <label class="ll-label">Mulai (lokal)<input class="ll-field" name="from" type="datetime-local"></label>
+    <label class="ll-label">Sampai (lokal)<input class="ll-field" name="to" type="datetime-local"></label>
+    <button class="ll-btn primary">Terapkan filter</button>
+  </form>
+  <div class="ll-between">
+    <p id="sensor-status" role="status">Memuat data sensor…</p>
+    <div class="ll-row"><button class="ll-btn" id="sensor-refresh">Muat terbaru</button><a class="ll-btn" id="sensor-csv" hidden>Ekspor CSV</a></div>
+  </div>
+  <div id="sensor-charts" class="charts"></div>
+  <div class="ll-scroll" role="region" aria-label="Event aplikasi" tabindex="0">
+    <table class="ll-table">
+      <caption class="ll-sr">Event aplikasi dan hasil decoder</caption>
+      <thead><tr><th scope="col">Event</th><th scope="col">Waktu lokal</th><th scope="col">Aplikasi</th><th scope="col">DevEUI</th><th scope="col">Suhu (°C)</th><th scope="col">Kelembapan (% RH)</th><th scope="col">Decoder</th><th scope="col">Status</th></tr></thead>
+      <tbody id="sensor-rows"></tbody>
+    </table>
+  </div>
+  <div class="ll-between">
+    <button class="ll-btn" id="sensor-prev" disabled>Sebelumnya</button>
+    <small id="sensor-page"></small>
+    <button class="ll-btn" id="sensor-next" disabled>Berikutnya</button>
+  </div>
+</section>
 </main></div>
 <dialog class="ll-dialog" id="reception-dialog" aria-labelledby="reception-title">
   <div class="ll-stack">
@@ -90,7 +154,64 @@
     </div>
   </div>
 </dialog>
-<script defer src="/gateways.js"></script><script defer src="/app.js"></script><script>
+<dialog class="ll-dialog" id="sensor-dialog" aria-labelledby="sensor-title">
+  <div class="ll-stack">
+    <div class="ll-between">
+      <h2 id="sensor-title">Rincian event</h2>
+      <form method="dialog"><button class="ll-btn" autofocus>Tutup</button></form>
+    </div>
+    <p id="sensor-detail-message" role="status"></p>
+    <dl id="sensor-detail"></dl>
+    <div class="ll-between">
+      <h3>Riwayat revisi</h3>
+      <button class="ll-btn" id="sensor-reprocess" hidden>Proses ulang fixture</button>
+    </div>
+    <p id="reprocess-message" role="status"></p>
+    <div class="ll-scroll" role="region" aria-label="Riwayat revisi" tabindex="0">
+      <table class="ll-table">
+        <thead><tr><th scope="col">Revisi</th><th scope="col">Decoder</th><th scope="col">Waktu proses</th><th scope="col">Suhu (°C)</th><th scope="col">RH (%)</th><th scope="col">Status</th></tr></thead>
+        <tbody id="revision-rows"></tbody>
+      </table>
+    </div>
+    <div class="ll-between">
+      <button class="ll-btn" id="revision-prev" disabled>Sebelumnya</button>
+      <small id="revision-page"></small>
+      <button class="ll-btn" id="revision-next" disabled>Berikutnya</button>
+    </div>
+    <h3>Observasi radio</h3>
+    <div class="ll-scroll" role="region" aria-label="Observasi radio" tabindex="0">
+      <table class="ll-table">
+        <thead><tr><th scope="col">Penerimaan</th><th scope="col">Gateway EUI</th><th scope="col">Waktu lokal</th><th scope="col">Sumber</th></tr></thead>
+        <tbody id="sensor-observations"></tbody>
+      </table>
+    </div>
+    <div class="ll-between">
+      <button class="ll-btn" id="observations-prev" disabled>Sebelumnya</button>
+      <small id="observations-page"></small>
+      <button class="ll-btn" id="observations-next" disabled>Berikutnya</button>
+    </div>
+  </div>
+</dialog>
+<dialog class="ll-dialog" id="binding-dialog" aria-labelledby="binding-title">
+  <div class="ll-stack">
+    <div class="ll-between">
+      <h2 id="binding-title">Riwayat binding</h2>
+      <form method="dialog"><button class="ll-btn" autofocus>Tutup</button></form>
+    </div>
+    <div class="ll-scroll" role="region" aria-label="Periode binding" tabindex="0">
+      <table class="ll-table">
+        <thead><tr><th scope="col">Aplikasi</th><th scope="col">Mulai</th><th scope="col">Sampai</th><th scope="col">Decoder</th></tr></thead>
+        <tbody id="binding-history-rows"></tbody>
+      </table>
+    </div>
+    <div class="ll-between">
+      <button class="ll-btn" id="binding-history-prev" disabled>Sebelumnya</button>
+      <small id="binding-history-page" role="status"></small>
+      <button class="ll-btn" id="binding-history-next" disabled>Berikutnya</button>
+    </div>
+  </div>
+</dialog>
+<script defer src="/applications.js"></script><script defer src="/gateways.js"></script><script defer src="/app.js"></script><script>
 const put=(id,v)=>document.getElementById(id).textContent=v
 let count=-1, session=null, waitingForFrame=false
 async function update(){

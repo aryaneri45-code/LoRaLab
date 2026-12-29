@@ -64,6 +64,12 @@ try {
     const { checkFrames } = await import('./frames-browser.mjs');
     await checkFrames(cdp, url);
     assert.deepEqual(errors, []);
+  } else if (mode === 'sensor-empty' || mode === 'sensor-data') {
+    await cdp('Page.bringToFront', {});
+    await cdp('Runtime.enable', {});
+    const { checkSensor } = await import('./sensor-browser.mjs');
+    await checkSensor(cdp, url, mode === 'sensor-data');
+    assert.deepEqual(errors, []);
   } else if (mode === 'network-empty' || mode === 'network-data') {
     await cdp('Page.bringToFront', {});
     await cdp('Runtime.enable', {});

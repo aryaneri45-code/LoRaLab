@@ -2,8 +2,8 @@
 const byId = id => document.getElementById(id);
 const number = value => value == null ? '—' : value.toLocaleString('id-ID',{maximumFractionDigits:2});
 const localTime = value => new Date(value).toLocaleString('id-ID');
-async function fetchJson(url) {
-  const res = await fetch(url);
+async function fetchJson(url, options) {
+  const res = await fetch(url, options);
   if (!res.ok) throw Error((await res.json()).message || 'Permintaan gagal');
   return res.json();
 }
@@ -40,17 +40,19 @@ function lineChart(series,key,label,unit,start,span) {
   const make=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
   const svg=make('svg');svg.setAttribute('viewBox','0 0 320 100');svg.setAttribute('role','img');svg.setAttribute('aria-label',label+' antara '+number(lo)+' dan '+number(hi)+' '+unit);
   let prev=null;const last=series.at(-1).bucket;
+  const time=p=>p.time??(start+p.bucket*span);
+  const firstTime=series[0].time??start,lastTime=time(series.at(-1));
   for(const p of series){
     if(p[key]==null){prev=null;continue;}
-    const x=6+308*p.bucket/Math.max(last,1),y=hi===lo?50:90-80*(p[key]-lo)/(hi-lo);
-    if(prev && prev.bucket===p.bucket-1){
+    const x=6+308*(lastTime>firstTime?(time(p)-firstTime)/(lastTime-firstTime):p.bucket/Math.max(last,1)),y=hi===lo?50:90-80*(p[key]-lo)/(hi-lo);
+    if(prev && prev.bucket===p.bucket-1 && prev.group===p.group){
       const line=make('line');for(const [k,v] of Object.entries({x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:'currentColor','stroke-width':2}))line.setAttribute(k,v);svg.append(line);
     }
     const point=make('circle');point.setAttribute('cx',x);point.setAttribute('cy',y);point.setAttribute('r',3);point.setAttribute('fill','currentColor');
-    const title=make('title');title.textContent=localTime(start+p.bucket*span)+' · '+number(p[key])+' '+unit;point.append(title);svg.append(point);
-    prev={bucket:p.bucket,x,y};
+    const title=make('title');title.textContent=localTime(time(p))+' · '+number(p[key])+' '+unit;point.append(title);svg.append(point);
+    prev={bucket:p.bucket,x,y,group:p.group};
   }
-  summary.textContent=number(lo)+' sampai '+number(hi)+' '+unit+' · N = '+count+' · '+localTime(start)+' – '+localTime(start+last*span);
+  summary.textContent=number(lo)+' sampai '+number(hi)+' '+unit+' · N = '+count+' · '+localTime(firstTime)+' – '+localTime(lastTime);
   figure.append(svg,summary);return figure;
 }
 function drawAnalytics(a) {
@@ -290,6 +292,10 @@ async function refresh(){
   if(active==='gateway')refreshGateways().catch(e=>{gatewayMessage.textContent=e.message;});
   if(active==='jaringan')networkView();
   if(active==='pengaturan')settingsView().catch(e=>updateStatus('settings',e.message));
+  if(active==='aplikasi')loadCatalog('application');
+  if(active==='perangkat')loadCatalog('binding');
+  if(active==='sensor')loadSensor();
 }
+initApplications();
 navigate(false);
-setInterval(()=>{if(active==='ringkasan'){snapshotId=null;refresh();}else if(['sistem','gateway','jaringan','pengaturan'].includes(active))refresh();},4000);
+setInterval(()=>{if(active==='ringkasan'){snapshotId=null;refresh();}else if(['sistem','gateway','jaringan','pengaturan','aplikasi','perangkat','sensor'].includes(active))refresh();},4000);

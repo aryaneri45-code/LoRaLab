@@ -157,6 +157,7 @@ pub(super) mod tests {
             include_str!("../schema.sql"),
             include_str!("../schema_v2.sql"),
             include_str!("../schema_v3.sql"),
+            include_str!("../schema_v4.sql"),
             "INSERT INTO gateways(gateway_id,eui) VALUES(1,'00000000000000a1');
              INSERT INTO sessions(id,started_at,version) VALUES('s',1,'fixture');"
         ))
