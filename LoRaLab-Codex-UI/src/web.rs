@@ -9,6 +9,7 @@ use std::{
 };
 use tiny_http::{Header, Method, Request, Response, ResponseBox};
 pub struct Web {
+    pub network: Option<Arc<crate::network::profile::NetworkConfig>>,
     pub cfg: Config,
     pub health: crate::health::Health,
     pub endpoint: Endpoint,
@@ -167,11 +168,26 @@ impl Web {
                 200,
             )),
             (&Method::Get, "/api/v1/settings") => Ok(json_response(
-                json!({"udp":self.endpoint.udp.to_string(),"http":self.endpoint.http.to_string(),"database":self.cfg.data_dir.join("loralab.sqlite3"),"config_file":self.cfg.config_file,"queue_capacity":self.cfg.queue_capacity,"offline_seconds":self.cfg.offline_seconds}),
+                json!({"udp":self.endpoint.udp.to_string(),"http":self.endpoint.http.to_string(),"database":self.cfg.data_dir.join("loralab.sqlite3"),"config_file":self.cfg.config_file,"queue_capacity":self.cfg.queue_capacity,"offline_seconds":self.cfg.offline_seconds,"mode":self.cfg.mode.name(),"profile":self.network.as_ref().map(|n| &n.profile.id)}),
+                200,
+            )),
+            (&Method::Get, "/api/v1/network") => Ok(json_response(
+                crate::network::view::snapshot(
+                    &self.connection(false)?,
+                    self.cfg.mode.name(),
+                    query,
+                )?,
                 200,
             )),
             (&Method::Get, "/api/v1/receptions") => Ok(json_response(
                 crate::history::page(&self.connection(false)?, query)?,
+                200,
+            )),
+            (&Method::Get, p) if p.starts_with("/api/v1/receptions/") => Ok(json_response(
+                crate::history::detail(
+                    &self.connection(false)?,
+                    &p["/api/v1/receptions/".len()..],
+                )?,
                 200,
             )),
             (&Method::Get, "/api/v1/analytics") => Ok(json_response(
@@ -227,7 +243,12 @@ impl Web {
                 &self.state,
                 &self.endpoint,
             )
-            .map(|v| json_response(v, 200))
+            .map(|mut v| {
+                if p == "/api" {
+                    v["mode"] = json!(self.cfg.mode.name());
+                }
+                json_response(v, 200)
+            })
             .ok_or_else(ApiError::missing),
             _ => Err(ApiError::missing()),
         }

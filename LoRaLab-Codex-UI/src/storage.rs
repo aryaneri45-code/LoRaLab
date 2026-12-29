@@ -1,3 +1,4 @@
+use crate::lorawan::FrameMetadata;
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 use std::{
@@ -19,7 +20,11 @@ pub struct Contact {
     pub eui: String,
     pub time: u64,
     pub source: &'static str,
-    pub rows: Vec<Value>,
+    pub rows: Vec<Reception>,
+}
+pub struct Reception {
+    pub radio: Value,
+    pub frame: FrameMetadata,
 }
 #[derive(Default)]
 pub struct Counters {
@@ -33,6 +38,26 @@ pub struct Counters {
     pub lost_contacts: AtomicU64,
 }
 impl Counters {
+    pub fn record_active<T>(
+        &self,
+        contact: &Contact,
+        result: rusqlite::Result<T>,
+    ) -> io::Result<T> {
+        let count = contact.rows.len() as u64;
+        self.accepted.fetch_add(count, Relaxed);
+        match result {
+            Ok(value) => {
+                self.saved.fetch_add(count, Relaxed);
+                Ok(value)
+            }
+            Err(error) => {
+                self.failed.fetch_add(count, Relaxed);
+                self.lost_contacts.fetch_add(1, Relaxed);
+                Err(db_error(error))
+            }
+        }
+    }
+
     pub fn view(&self) -> Value {
         let saved = self.saved.load(Relaxed);
         let dropped = self.dropped.load(Relaxed);
@@ -81,10 +106,10 @@ impl Writer {
                 )
                 .map_err(db_error)?;
             }
-            1 => {
+            1..=3 => {
                 tx.query_row(
-                    "SELECT version FROM schema_migrations WHERE version=1",
-                    [],
+                    "SELECT version FROM schema_migrations WHERE version=?",
+                    [version],
                     |_| Ok(()),
                 )
                 .map_err(db_error)?;
@@ -94,6 +119,24 @@ impl Writer {
                     "Versi skema {version} belum didukung"
                 )))
             }
+        }
+        if version < 2 {
+            tx.execute_batch(include_str!("schema_v2.sql"))
+                .map_err(db_error)?;
+            tx.execute(
+                "INSERT INTO schema_migrations VALUES(2,?)",
+                [crate::now_ms()],
+            )
+            .map_err(db_error)?;
+        }
+        if version < 3 {
+            tx.execute_batch(include_str!("schema_v3.sql"))
+                .map_err(db_error)?;
+            tx.execute(
+                "INSERT INTO schema_migrations VALUES(3,?)",
+                [crate::now_ms()],
+            )
+            .map_err(db_error)?;
         }
         tx.execute(
             "INSERT INTO sessions(id,started_at,version) VALUES(?,?,?)",
@@ -158,7 +201,7 @@ impl Writer {
             .map_err(|_| io::Error::other("Penulis SQLite berhenti"))?
     }
 }
-fn store(tx: &Transaction<'_>, session: &str, c: &Contact) -> rusqlite::Result<()> {
+pub fn store(tx: &Transaction<'_>, session: &str, c: &Contact) -> rusqlite::Result<()> {
     let radio = (!c.rows.is_empty()).then_some(c.time);
     tx.execute("INSERT INTO gateways(eui,last_seen_at,last_radio_at) VALUES(?,?,?) ON CONFLICT(eui) DO UPDATE SET last_seen_at=excluded.last_seen_at,last_radio_at=coalesce(excluded.last_radio_at,gateways.last_radio_at)",params![c.eui,c.time,radio])?;
     let gateway: i64 = tx.query_row(
@@ -167,7 +210,10 @@ fn store(tx: &Transaction<'_>, session: &str, c: &Contact) -> rusqlite::Result<(
         |r| r.get(0),
     )?;
     let mut stmt=tx.prepare_cached("INSERT INTO receptions(session_id,seq,gateway_id,received_at_ms,source,freq_hz,datr,sf,bw_khz,rssi_dbm,snr_db,crc,size_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
-    for row in &c.rows {
+    let mut frames = tx.prepare_cached(
+        "INSERT INTO frame_metadata(reception_id,parser_version,parse_status,mic_status,reason,mtype,major,join_eui,dev_eui,dev_nonce,dev_addr,fctrl,fcnt16,fopts_len,fport) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    )?;
+    for Reception { radio: row, frame } in &c.rows {
         let rate = row["rate"].as_str();
         let parsed = rate
             .and_then(|r| r.strip_prefix("SF"))
@@ -188,6 +234,23 @@ fn store(tx: &Transaction<'_>, session: &str, c: &Contact) -> rusqlite::Result<(
             row["crc"].as_i64(),
             row["size"].as_u64()
         ])?;
+        frames.execute(params![
+            tx.last_insert_rowid(),
+            frame.parser_version,
+            frame.parse_status,
+            frame.mic_status,
+            frame.reason,
+            frame.mtype,
+            frame.major,
+            frame.join_eui,
+            frame.dev_eui,
+            frame.dev_nonce,
+            frame.dev_addr,
+            frame.fctrl,
+            frame.fcnt16,
+            frame.fopts_len,
+            frame.fport,
+        ])?;
     }
     Ok(())
 }
@@ -198,9 +261,13 @@ mod tests {
     fn full_database_rolls_back_contact() {
         let mut con = Connection::open_in_memory().unwrap();
         con.execute_batch(include_str!("schema.sql")).unwrap();
+        con.execute_batch(include_str!("schema_v2.sql")).unwrap();
         con.execute_batch("INSERT INTO sessions(id,started_at,version) VALUES('s',1,'test'); PRAGMA max_page_count=1;").unwrap();
         let rows = (1..5000)
-            .map(|i| json!({"id":i,"size":4,"rate":"SF7BW125"}))
+            .map(|i| Reception {
+                radio: json!({"id":i,"size":4,"rate":"SF7BW125"}),
+                frame: crate::lorawan::inspect(Some(&[1, 2, 3, 4])),
+            })
             .collect();
         let contact = Contact {
             time: 1,
@@ -214,6 +281,12 @@ mod tests {
         drop(tx);
         assert_eq!(
             con.query_row("SELECT COUNT(*) FROM receptions", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            con.query_row("SELECT COUNT(*) FROM frame_metadata", [], |r| r
                 .get::<_, i64>(0))
                 .unwrap(),
             0

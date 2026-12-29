@@ -1,6 +1,13 @@
+use crate::lorawan::FrameMetadata;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+
+pub struct Rxpk {
+    pub radio: Value,
+    pub payload: Vec<u8>,
+    pub tmst: Option<u32>,
+}
 
 #[derive(Default)]
 pub struct Monitor {
@@ -10,7 +17,7 @@ pub struct Monitor {
     last: Option<u64>,
     eui: Option<String>,
     rows: VecDeque<Value>,
-    pub received: Vec<Value>,
+    pub received: Vec<Rxpk>,
     pub rejected_rxpk: u64,
 }
 impl Monitor {
@@ -28,6 +35,12 @@ impl Monitor {
     pub fn snapshot(&self, host: &str) -> Value {
         json!({"host":host,"push":self.push,"pull":self.pull,"total":self.total,"last":self.last,"eui":self.eui,"rows":self.rows})
     }
+    pub fn record_frames<'a>(&mut self, newest_first: impl Iterator<Item = &'a FrameMetadata>) {
+        for (row, frame) in self.rows.iter_mut().zip(newest_first) {
+            row["frame"] = frame.view();
+        }
+    }
+
     pub fn receive(&mut self, b: &[u8], time: u64) -> Option<[u8; 4]> {
         self.received.clear();
         self.rejected_rxpk = 0;
@@ -53,16 +66,23 @@ impl Monitor {
                             continue;
                         };
                         let size = p["size"].as_u64().unwrap_or(0);
-                        if !(1..=255).contains(&size)
-                            || data.len() > 344
-                            || STANDARD.decode(data).ok().map(|v| v.len()) != Some(size as usize)
-                        {
+                        let payload = (1..=255)
+                            .contains(&size)
+                            .then_some(data)
+                            .filter(|s| s.len() <= 344)
+                            .and_then(|s| STANDARD.decode(s).ok())
+                            .filter(|bytes| bytes.len() == size as usize);
+                        let Some(payload) = payload else {
                             self.rejected_rxpk += 1;
                             continue;
-                        }
+                        };
                         self.total += 1;
                         let row = json!({"id":self.total,"time":time,"eui":eui,"freq":p["freq"].as_f64(),"rate":p["datr"].as_str().map(|r|r.chars().take(20).collect::<String>()),"rssi":p["rssi"].as_f64(),"snr":p["lsnr"].as_f64(),"crc":p["stat"].as_i64(),"size":size});
-                        self.received.push(row.clone());
+                        self.received.push(Rxpk {
+                            radio: row.clone(),
+                            payload,
+                            tmst: p["tmst"].as_u64().and_then(|t| t.try_into().ok()),
+                        });
                         self.rows.push_front(row);
                         self.rows.truncate(100);
                     }

@@ -10,22 +10,26 @@ test("dashboard mempertahankan data saat putus dan mengganti baris setelah resta
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const nodes = new Map();
   const rows = [];
+  const liveBody = {
+    contains() { return false; },
+    replaceChildren() { rows.length = 0; },
+    insertRow() {
+      const cells = [];
+      rows.push(cells);
+      return { insertCell() {
+        const cell = { append(button) { cell.button = button; } };
+        cells.push(cell);
+        return cell;
+      } };
+    },
+  };
   const document = {
     getElementById(id) {
+      if (id === "live-rows") return liveBody;
       if (!nodes.has(id)) nodes.set(id, {});
       return nodes.get(id);
     },
-    querySelector(selector) {
-      assert.equal(selector, "tbody");
-      return {
-        replaceChildren() { rows.length = 0; },
-        insertRow() {
-          const cells = [];
-          rows.push(cells);
-          return { insertCell() { const cell = {}; cells.push(cell); return cell; } };
-        },
-      };
-    },
+    createElement() { return { setAttribute() {} }; },
   };
   let state = { session_id: "a", host: "127.0.0.1", udp_port: 29999, push: 0, pull: 0, total: 0, rows: [] };
   let next;
@@ -42,6 +46,10 @@ test("dashboard mempertahankan data saat putus dan mengganti baris setelah resta
   state = snapshot;
   await next();
   assert.equal(rows[0][2].textContent, "0000000000000001");
+  assert.equal(rows[0][0].button.disabled, true);
+  state = { ...snapshot, rows: [{ ...snapshot.rows[0], frame: { parse_status: "malformed" } }] };
+  await next();
+  assert.equal(rows[0][0].button.disabled, false);
   httpStatus = 503;
   state = { code: "UNAVAILABLE" };
   await next();

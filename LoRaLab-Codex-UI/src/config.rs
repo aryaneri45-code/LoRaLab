@@ -1,3 +1,4 @@
+use crate::network::profile::Mode;
 use std::{
     collections::BTreeMap,
     env,
@@ -14,8 +15,11 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub config_file: PathBuf,
     pub queue_capacity: usize,
+    pub mode: Mode,
+    pub network_config: Option<PathBuf>,
+    pub keys_dir: Option<PathBuf>,
 }
-const KEYS: [(&str, &str); 7] = [
+const KEYS: [(&str, &str); 10] = [
     ("udp_host", "UDP_HOST"),
     ("udp_port", "LORALAB_UDP_PORT"),
     ("http_host", "LORALAB_HTTP_HOST"),
@@ -23,6 +27,9 @@ const KEYS: [(&str, &str); 7] = [
     ("offline_seconds", "LORALAB_OFFLINE_SECONDS"),
     ("queue_capacity", "LORALAB_QUEUE_CAPACITY"),
     ("data_dir", "LORALAB_DATA_DIR"),
+    ("mode", "LORALAB_MODE"),
+    ("network_config", "LORALAB_NETWORK_CONFIG"),
+    ("keys_dir", "LORALAB_KEYS_DIR"),
 ];
 fn env_value(key: &str) -> Option<OsString> {
     env::var_os(key).filter(|v| !v.is_empty())
@@ -133,6 +140,9 @@ impl Config {
             queue_capacity: num("queue_capacity", "1024", 1, 16384)? as usize,
             data_dir,
             config_file,
+            mode: Mode::parse(&get("mode", "monitor")?)?,
+            network_config: settings.get("network_config").map(PathBuf::from),
+            keys_dir: settings.get("keys_dir").map(PathBuf::from),
         })
     }
 }

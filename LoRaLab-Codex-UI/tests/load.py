@@ -1,5 +1,7 @@
-"""Uji V02-07 di Linux. Jalankan python3 -B tests/load.py /path/loralab [browser]."""
+"""Uji beban loopback. Jalankan python3 -B tests/load.py /path/loralab [browser] [--mixed]."""
 
+import argparse
+import base64
 import csv
 import io
 import json
@@ -9,7 +11,6 @@ import re
 import socket
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -34,9 +35,28 @@ def signal_strength(seq):
     return -60 - seq % 40
 
 
-def push(sock, token, first_seq, count):
+def mixed_frames():
+    fixtures = Path(__file__).with_name("fixtures") / "lorawan.json"
+    frames = []
+    for case in json.loads(fixtures.read_text()):
+        raw = bytes.fromhex(case["hex"])
+        if raw:
+            frames.append((base64.b64encode(raw).decode(), len(raw), case["expected"]["parse_status"]))
+    return frames
+
+
+def radio_row(seq, frames):
+    row = dict(ROW, rssi=signal_strength(seq))
+    if frames:
+        data, size, _ = frames[(seq - 1) % len(frames)]
+        row.update(data=data, size=size, stat=-1 if seq % 5 == 0 else 1,
+                   datr="SF12BW125" if seq % 3 == 0 else "SF7BW125")
+    return row
+
+
+def push(sock, token, first_seq, count, frames=()):
     header = b"\x02" + token.to_bytes(2, "big") + b"\x00"
-    rows = [dict(ROW, rssi=signal_strength(seq)) for seq in range(first_seq, first_seq + count)]
+    rows = [radio_row(seq, frames) for seq in range(first_seq, first_seq + count)]
     payload = json.dumps({"rxpk": rows}, separators=(",", ":")).encode()
     start = time.perf_counter()
     sock.send(header + EUI + payload)
@@ -48,15 +68,16 @@ def system(http):
     return get(http, API + "/system")
 
 
-def drained(http, accepted):
+def wait_counts(http, accepted, drained=False):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         stats = system(http)
-        if stats["accepted"] == accepted and stats["pending"] == 0:
-            assert accepted == stats["saved"] + stats["lost"], stats
+        if stats["accepted"] == accepted and (not drained or stats["pending"] == 0):
+            if drained:
+                assert accepted == stats["saved"] + stats["lost"], stats
             return stats
         time.sleep(.02)
-    raise AssertionError(f"Antrean belum terkuras: {stats}")
+    raise AssertionError(f"Hitungan penerimaan belum sesuai: {stats}")
 
 
 def export(http):
@@ -110,7 +131,7 @@ def database_state(path):
     return len(sessions), rows
 
 
-def normal_load(root, config, browser):
+def normal_load(root, config, browser, frames=()):
     datagrams = ROW_COUNT // BATCH_SIZE
     ack_ms = []
     done = threading.Event()
@@ -126,7 +147,7 @@ def normal_load(root, config, browser):
             try:
                 for i in range(datagrams):
                     time.sleep(max(0, start + i / DATAGRAMS_PER_SECOND - time.perf_counter()))
-                    ack_ms.append(push(sock, i, i * BATCH_SIZE + 1, BATCH_SIZE))
+                    ack_ms.append(push(sock, i, i * BATCH_SIZE + 1, BATCH_SIZE, frames))
                     if i == 19:
                         ui = workers.submit(open_ui, browser, root/"brave", http)
                 elapsed = time.perf_counter() - start
@@ -136,17 +157,28 @@ def normal_load(root, config, browser):
             measurements = exports.result()
             assert ui_at < start + elapsed and displayed < ROW_COUNT, "UI selesai setelah pengiriman"
             assert any(0 < n < ROW_COUNT for n, _ in measurements)
-        stats = drained(http, ROW_COUNT)
+        stats = wait_counts(http, ROW_COUNT, drained=True)
         assert stats["ack"] == datagrams and stats["saved"] == ROW_COUNT, stats
         assert all(stats[k] == 0 for k in ("lost", "failed", "queue_dropped", "rejected", "rxpk_rejected")), stats
         full_csv, full_csv_ms = export(http)
         assert full_csv == ROW_COUNT
         status = Path(f"/proc/{proc.pid}/status").read_text()
         peak = int(re.search(r"^VmHWM:\s+(\d+) kB$", status, re.MULTILINE)[1])
-    expected = [
-        (seq, EUI.hex(), "external", 922800000, "SF7BW125", 7, 125, signal_strength(seq), 9.5, 1, 1)
-        for seq in range(1, ROW_COUNT + 1)
-    ]
+    expected = []
+    for seq in range(1, ROW_COUNT + 1):
+        row = radio_row(seq, frames)
+        sf = int(row["datr"].split("BW")[0][2:])
+        expected.append((seq, EUI.hex(), "external", 922800000, row["datr"],
+                         sf, 125, row["rssi"], 9.5, row["stat"], row["size"]))
+    parse_counts = {}
+    if frames:
+        with closing(sqlite3.connect(path)) as c:
+            parsed = c.execute(
+                "SELECT parse_status,mic_status FROM receptions JOIN frame_metadata ON reception_id=id ORDER BY seq"
+            ).fetchall()
+        assert parsed == [(frames[i % len(frames)][2], "not_checked") for i in range(ROW_COUNT)]
+        for status, _ in parsed:
+            parse_counts[status] = parse_counts.get(status, 0) + 1
     assert database_state(path) == (1, expected)
     with running_server(root, *args, env=ENV) as (_, _, http):
         current = get(http, "/api")
@@ -155,8 +187,13 @@ def normal_load(root, config, browser):
         assert get(http, API + "/receptions")["total"] == ROW_COUNT
         assert get(http, API + "/analytics")["total"] == ROW_COUNT
         assert export(http)[0] == ROW_COUNT
+        for status, count in parse_counts.items():
+            query = "?parse_status=" + status
+            assert get(http, API + "/receptions" + query)["total"] == count
+            assert get(http, API + "/analytics" + query)["total"] == count
     assert database_state(path) == (2, expected)
     return dict(
+        parse_counts=parse_counts,
         target_receptions_per_second=DATAGRAMS_PER_SECOND * BATCH_SIZE,
         duration_s=round(elapsed, 3), receptions_per_second=round(ROW_COUNT / elapsed, 1),
         stats={k: stats[k] for k in ("ack", "accepted", "saved", "pending", "lost",
@@ -180,19 +217,19 @@ def overload(root, config):
             try:
                 for i in range(sent):
                     push(sock, i, i * batch + 1, batch)
-                full = system(http)
+                full = wait_counts(http, sent * batch)
                 assert full["ack"] == sent and full["accepted"] == sent * batch, full
                 assert full["pending"] > 0 and full["queue_dropped"] > 0 and full["saved"] == 0, full
                 assert full["lost_contacts"] * batch == full["queue_dropped"], full
             finally:
                 lock.rollback()
-            settled = drained(http, sent * batch)
+            settled = wait_counts(http, sent * batch, drained=True)
             assert settled["failed"] == 0 and settled["saved"] == full["pending"], settled
             assert settled["queue_dropped"] == full["queue_dropped"], settled
             lock.execute("BEGIN IMMEDIATE")
             try:
                 push(sock, sent, sent * batch + 1, batch)
-                closing_stats = system(http)
+                closing_stats = wait_counts(http, (sent + 1) * batch)
                 assert closing_stats["pending"] == batch and closing_stats["lost"] == settled["lost"], closing_stats
                 proc.terminate()
             finally:
@@ -210,10 +247,14 @@ def overload(root, config):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Jalankan Python dengan pemeriksaan assert aktif")
-    browser = sys.argv[1] if len(sys.argv) > 1 else "brave-browser"
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("browser", nargs="?", default="brave-browser")
+    cli.add_argument("--mixed", action="store_true", help="Putar fixture LoRaWAN dan variasikan radio")
+    args = cli.parse_args()
+    frames = mixed_frames() if args.mixed else ()
     with tempfile.TemporaryDirectory(prefix="loralab-load-") as scratch:
         root = Path(scratch)
         config = root/"config.toml"
         config.touch()
-        results = dict(normal=normal_load(root/"normal", config, browser), overload=overload(root/"penuh", config))
+        results = dict(normal=normal_load(root/"normal", config, args.browser, frames), overload=overload(root/"penuh", config))
     print(json.dumps(results, indent=2))

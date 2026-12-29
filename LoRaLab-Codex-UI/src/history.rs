@@ -1,8 +1,8 @@
 use crate::{
-    gateways,
+    gateways, lorawan,
     web::{header, ApiError, Result},
 };
-use rusqlite::{params_from_iter, types::Value as Sql, Connection, Row};
+use rusqlite::{params_from_iter, types::Value as Sql, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -10,12 +10,16 @@ use std::{
 };
 use tiny_http::{Response, ResponseBox};
 
+const RECEPTION_FROM: &str = " FROM receptions r JOIN gateways g USING(gateway_id) JOIN frame_metadata f ON f.reception_id=r.id";
+const RADIO_SELECT: &str = "r.id,r.session_id,r.seq,g.eui,g.name,r.received_at_ms,strftime('%Y-%m-%dT%H:%M:%fZ',r.received_at_ms/1000.0,'unixepoch'),r.source,r.freq_hz,r.datr,r.sf,r.bw_khz,r.rssi_dbm,r.snr_db,r.crc,r.size_bytes";
+
 struct Filter {
     clause: String,
     values: Vec<Sql>,
     snapshot: i64,
     page: i64,
     limit: i64,
+    include_frame: bool,
 }
 fn integer(s: &str, min: i64, max: i64) -> Result<i64> {
     s.parse()
@@ -33,16 +37,17 @@ fn timestamp(s: &str) -> Result<i64> {
         .ok_or_else(|| ApiError::bad("Waktu harus ISO 8601 atau milidetik Unix"))
 }
 impl Filter {
-    fn parse(c: &Connection, query: &str) -> Result<Self> {
+    fn parse(c: &Connection, query: &str, csv: bool) -> Result<Self> {
         let max = c.query_row("SELECT coalesce(max(id),0) FROM receptions", [], |r| {
             r.get(0)
         })?;
         let mut f = Self {
-            clause: " FROM receptions r JOIN gateways g USING(gateway_id) WHERE r.id<=?".into(),
+            clause: format!("{RECEPTION_FROM} WHERE r.id<=?"),
             values: vec![Sql::Integer(max)],
             snapshot: max,
             page: 1,
             limit: 50,
+            include_frame: false,
         };
         let mut seen = HashSet::new();
         let mut from = None;
@@ -64,6 +69,21 @@ impl Filter {
                     f.snapshot = integer(&v, 0, max)?;
                     f.values[0] = Sql::Integer(f.snapshot);
                     continue;
+                }
+                "include_frame" if csv && v == "1" => {
+                    f.include_frame = true;
+                    continue;
+                }
+                "mtype" if lorawan::MTYPES.contains(&v.as_ref()) => {
+                    (" AND f.mtype=?", Sql::Text(v.into_owned()))
+                }
+                "parse_status"
+                    if matches!(
+                        v.as_ref(),
+                        "ok" | "malformed" | "unsupported" | "unavailable"
+                    ) =>
+                {
+                    (" AND f.parse_status=?", Sql::Text(v.into_owned()))
                 }
                 "eui" => (" AND g.eui=?", Sql::Text(gateways::eui(&v)?)),
                 "sf" => (" AND r.sf=?", integer(&v, 5, 12)?.into()),
@@ -116,10 +136,14 @@ impl Filter {
             values.extend([t.into(), id.into()])
         }
         values.extend([limit.into(), offset.into()]);
-        let sql=format!("SELECT r.id,r.session_id,r.seq,g.eui,g.name,r.received_at_ms,strftime('%Y-%m-%dT%H:%M:%fZ',r.received_at_ms/1000.0,'unixepoch'),r.source,r.freq_hz,r.datr,r.sf,r.bw_khz,r.rssi_dbm,r.snr_db,r.crc,r.size_bytes{clause} ORDER BY r.received_at_ms DESC,r.id DESC LIMIT ? OFFSET ?");
+        let select = selection(self.include_frame);
+        let sql =
+            format!("{select}{clause} ORDER BY r.received_at_ms DESC,r.id DESC LIMIT ? OFFSET ?");
         let mut stmt = c.prepare(&sql)?;
         let rows = stmt
-            .query_map(params_from_iter(values), reception)?
+            .query_map(params_from_iter(values), |r| {
+                reception(r, self.include_frame)
+            })?
             .collect();
         rows
     }
@@ -142,29 +166,84 @@ const COLUMNS: [&str; 16] = [
     "crc",
     "size_bytes",
 ];
-fn reception(r: &Row) -> rusqlite::Result<Value> {
+const FRAME_COLUMNS: [&str; 14] = [
+    "parser_version",
+    "parse_status",
+    "mic_status",
+    "reason",
+    "mtype",
+    "major",
+    "join_eui",
+    "dev_eui",
+    "dev_nonce",
+    "dev_addr",
+    "fctrl",
+    "fcnt16",
+    "fopts_len",
+    "fport",
+];
+
+fn selection(include_frame: bool) -> String {
+    let mut select = format!("SELECT {RADIO_SELECT}");
+    if include_frame {
+        for name in FRAME_COLUMNS {
+            select.push_str(",f.");
+            select.push_str(name);
+        }
+    }
+    select
+}
+
+fn fields(
+    r: &Row,
+    columns: &[&str],
+    offset: usize,
+) -> rusqlite::Result<serde_json::Map<String, Value>> {
     use rusqlite::types::ValueRef;
-    let mut v = serde_json::Map::new();
-    for (i, k) in COLUMNS.iter().enumerate() {
-        let value = match r.get_ref(i)? {
+    let mut values = serde_json::Map::new();
+    for (i, k) in columns.iter().enumerate() {
+        let value = match r.get_ref(i + offset)? {
             ValueRef::Integer(n) => json!(n),
             ValueRef::Real(n) => json!(n),
             ValueRef::Text(s) => json!(String::from_utf8_lossy(s)),
             _ => Value::Null,
         };
-        v.insert(k.to_string(), value);
+        values.insert(k.to_string(), value);
     }
-    Ok(Value::Object(v))
+    Ok(values)
+}
+
+fn reception(r: &Row, include_frame: bool) -> rusqlite::Result<Value> {
+    let mut values = fields(r, &COLUMNS, 0)?;
+    if include_frame {
+        values.insert(
+            "frame".into(),
+            Value::Object(fields(r, &FRAME_COLUMNS, COLUMNS.len())?),
+        );
+    }
+    Ok(Value::Object(values))
+}
+
+pub fn detail(c: &Connection, id: &str) -> Result<Value> {
+    let id = integer(id, 1, i64::MAX).map_err(|_| ApiError::missing())?;
+    let select = selection(true);
+    c.query_row(
+        &format!("{select}{RECEPTION_FROM} WHERE r.id=?"),
+        [id],
+        |r| reception(r, true),
+    )
+    .optional()?
+    .ok_or_else(ApiError::missing)
 }
 pub fn page(c: &Connection, q: &str) -> Result<Value> {
-    let f = Filter::parse(c, q)?;
+    let f = Filter::parse(c, q, false)?;
     let total = f.count(c)?;
     Ok(
         json!({"total":total,"snapshot_id":f.snapshot,"page":f.page,"limit":f.limit,"items":f.rows(c,f.limit,(f.page-1)*f.limit,None)?}),
     )
 }
 pub fn analytics(c: &Connection, q: &str) -> Result<Value> {
-    let f = Filter::parse(c, q)?;
+    let f = Filter::parse(c, q, false)?;
     let args = || params_from_iter(&f.values);
     let (n,lo,hi,avg_rssi,avg_snr):(i64,i64,i64,Option<f64>,Option<f64>)=c.query_row(&format!("SELECT count(*),coalesce(min(received_at_ms),0),coalesce(max(received_at_ms),0),avg(rssi_dbm),avg(snr_db){}",f.clause),args(),|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
     let span = (hi - lo) / 60 + 1;
@@ -230,14 +309,22 @@ impl Read for Csv {
                     .collect::<Vec<_>>()
                     .join(","),
             );
-            block.push_str(",1\r\n");
+            if self.f.include_frame {
+                for name in FRAME_COLUMNS {
+                    block.push(',');
+                    block.push_str(&csv_cell(&r["frame"][name]));
+                }
+                block.push_str(",2\r\n");
+            } else {
+                block.push_str(",1\r\n");
+            }
         }
         self.chunk = Cursor::new(block.into_bytes());
         self.chunk.read(out)
     }
 }
 pub fn csv(c: Connection, q: &str) -> Result<ResponseBox> {
-    let f = Filter::parse(&c, q)?;
+    let f = Filter::parse(&c, q, true)?;
     let headers = vec![
         header("Content-Type", "text/csv; charset=utf-8"),
         header(
@@ -246,7 +333,12 @@ pub fn csv(c: Connection, q: &str) -> Result<ResponseBox> {
         ),
         header("Cache-Control", "no-store"),
     ];
-    let chunk = Cursor::new(format!("{},schema_version\r\n", COLUMNS.join(",")).into_bytes());
+    let mut columns = COLUMNS.to_vec();
+    if f.include_frame {
+        columns.extend(FRAME_COLUMNS);
+    }
+    columns.push("schema_version");
+    let chunk = Cursor::new(format!("{}\r\n", columns.join(",")).into_bytes());
     Ok(Response::new(
         200.into(),
         headers,

@@ -5,13 +5,14 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const [browser, profile, url] = process.argv.slice(2);
+const [browser, profile, url, mode] = process.argv.slice(2);
 const processBrowser = spawn(browser, [
   '--headless', '--disable-gpu', '--no-first-run', '--disable-background-networking',
   '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
 ], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
 const closed = once(processBrowser, 'close');
 const deadline = AbortSignal.timeout(12000);
+const errors = [];
 const callbacks = new Map();
 let socket;
 let seq = 0;
@@ -52,28 +53,47 @@ try {
     const callback = callbacks.get(message.id);
     callbacks.delete(message.id);
     callback?.(message);
+    if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.text);
   });
 
   const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' });
   ({ sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true }));
-  await cdp('Page.navigate', { url });
-  while (!deadline.aborted) {
-    const { result } = await cdp('Runtime.evaluate', {
-      expression: `document.querySelector('#status')?.textContent === 'Dashboard terhubung' &&
-                   document.querySelector('#live-rows tr') &&
-                   Number(document.querySelector('#total').textContent)`,
-      returnByValue: true,
-    });
-    if (result.value > 0) {
-      console.log(result.value);
-      break;
+  if (mode === 'frames') {
+    await cdp('Page.bringToFront', {});
+    await cdp('Runtime.enable', {});
+    const { checkFrames } = await import('./frames-browser.mjs');
+    await checkFrames(cdp, url);
+    assert.deepEqual(errors, []);
+  } else if (mode === 'network-empty' || mode === 'network-data') {
+    await cdp('Page.bringToFront', {});
+    await cdp('Runtime.enable', {});
+    const { checkNetwork } = await import('./network-browser.mjs');
+    await checkNetwork(cdp, url, mode === 'network-data');
+    assert.deepEqual(errors, []);
+  } else {
+    await cdp('Page.navigate', { url });
+    while (!deadline.aborted) {
+      const { result } = await cdp('Runtime.evaluate', {
+        expression: `document.querySelector('#status')?.textContent === 'Dashboard terhubung' &&
+                     document.querySelector('#live-rows tr') &&
+                     Number(document.querySelector('#total').textContent)`,
+        returnByValue: true,
+      });
+      if (result.value > 0) {
+        console.log(result.value);
+        break;
+      }
+      await delay(100);
     }
-    await delay(100);
+    assert(!deadline.aborted, 'UI belum menampilkan penerimaan saat uji beban');
   }
-  assert(!deadline.aborted, 'UI belum menampilkan penerimaan saat uji beban');
 } finally {
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ id: ++seq, method: 'Browser.close' }));
+  }
+  const stopped = await Promise.race([closed.then(() => true), delay(1500, false, { ref: false })]);
   socket?.close();
-  if (processBrowser.pid) {
+  if (!stopped && processBrowser.pid) {
     // Peluncur Brave dapat meninggalkan browser dan pipa aktif setelah proses induk berakhir.
     try {
       process.kill(-processBrowser.pid, 'SIGTERM');

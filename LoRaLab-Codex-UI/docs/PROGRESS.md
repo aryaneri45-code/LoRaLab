@@ -33,23 +33,23 @@ Tabel ini menentukan pekerjaan berikutnya. Jangan mengubah status hanya berdasar
 
 | ID | Jenis | Syarat | Status | Pekerjaan | Catatan |
 |---|---|---|---|---|---|
-| V03-01 | CORE | - | TODO | Pilih spesifikasi dan fixture | - |
-| V03-02 | CORE | V03-01 | TODO | Parser aman terhadap panjang | - |
-| V03-03 | CORE | V03-02 | TODO | Integrasi dan migrasi | - |
-| V03-04 | CORE | V03-03 | TODO | Detail dan pencarian | - |
-| V03-05 | CORE | V03-04 | TODO | Regresi lintas versi | - |
+| V03-01 | CORE | - | PASS | Pilih spesifikasi dan fixture | [Bukti](evidence/V03-01.md) |
+| V03-02 | CORE | V03-01 | PASS | Parser aman terhadap panjang | [Bukti](evidence/V03-02.md) |
+| V03-03 | CORE | V03-02 | PASS | Integrasi dan migrasi | [Bukti](evidence/V03-03.md) |
+| V03-04 | CORE | V03-03 | PASS | Detail dan pencarian | [Bukti](evidence/V03-04.md) |
+| V03-05 | CORE | V03-04 | PASS | Regresi lintas versi | [Bukti](evidence/V03-05.md) |
 
 ## [v0.4 · Network Server Class A dan aktivasi OTAA](releases/v0.4/prd.md)
 
 | ID | Jenis | Syarat | Status | Pekerjaan | Catatan |
 |---|---|---|---|---|---|
-| V04-01 | CORE | - | TODO | Profil dan mode | - |
-| V04-02 | CORE | V04-01 | TODO | Registrasi dan join | - |
-| V04-03 | CORE | V04-02 | TODO | Jendela RX dan transport | - |
-| V04-04 | CORE | V04-02 | TODO | Validasi sesi tahan restart | - |
-| V04-05 | CORE | V04-03,V04-04 | TODO | Deduplikasi dan konfirmasi | - |
-| V04-06 | CORE | V04-05 | TODO | Konsol operasi | - |
-| V04-07 | LAB | V04-06 | TODO | Join nyata Dragino | - |
+| V04-01 | CORE | - | PASS | Profil dan mode | [Bukti](evidence/V04-01.md) |
+| V04-02 | CORE | V04-01 | PASS | Registrasi dan join | [Bukti](evidence/V04-02.md) |
+| V04-03 | CORE | V04-02 | PASS | Jendela RX dan transport | [Bukti](evidence/V04-03.md) |
+| V04-04 | CORE | V04-02 | PASS | Validasi sesi tahan restart | [Bukti](evidence/V04-04.md) |
+| V04-05 | CORE | V04-03,V04-04 | PASS | Deduplikasi dan konfirmasi | [Bukti](evidence/V04-05.md) |
+| V04-06 | CORE | V04-05 | PASS | Konsol operasi | [Bukti](evidence/V04-06.md) |
+| V04-07 | LAB | V04-06 | WAIT | Join nyata Dragino | [Menunggu jendela uji yang diotorisasi, akses LG308 dan ESP32, serta profil radio terverifikasi](evidence/V04-07.md) |
 
 ## [v0.5 · Aplikasi, perangkat dan DHT22](releases/v0.5/prd.md)
 

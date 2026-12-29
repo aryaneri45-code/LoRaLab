@@ -1,0 +1,42 @@
+[
+  {
+    "name": "join",
+    "hex": "00 08 07 06 05 04 03 02 01 88 77 66 55 44 33 22 11 34 12 de ad be ef",
+    "expected": {"parse_status":"ok","mtype":"JoinRequest","major":0,"join_eui":"0102030405060708","dev_eui":"1122334455667788","dev_nonce":4660}
+  },
+  {
+    "name": "unconfirmed",
+    "hex": "40 04 03 02 01 82 34 12 02 0d 01 ca fe de ad be ef",
+    "expected": {"parse_status":"ok","mtype":"UnconfirmedDataUp","major":0,"dev_addr":"01020304","fctrl":130,"fcnt16":4660,"fopts_len":2,"fport":1}
+  },
+  {
+    "name": "confirmed",
+    "hex": "80 ef cd ab 89 20 ff ff 00 ca de ad be ef",
+    "expected": {"parse_status":"ok","mtype":"ConfirmedDataUp","major":0,"dev_addr":"89abcdef","fctrl":32,"fcnt16":65535,"fopts_len":0,"fport":0}
+  },
+  {
+    "name": "no_port",
+    "hex": "40 04 03 02 01 01 00 00 02 de ad be ef",
+    "expected": {"parse_status":"ok","mtype":"UnconfirmedDataUp","major":0,"dev_addr":"01020304","fctrl":1,"fcnt16":0,"fopts_len":1}
+  },
+  {
+    "name": "truncated_fopts",
+    "hex": "40 04 03 02 01 03 34 12 02 de ad be ef",
+    "expected": {"parse_status":"malformed","mtype":"UnconfirmedDataUp","major":0,"dev_addr":"01020304","fctrl":3,"fcnt16":4660,"fopts_len":3,"reason":"truncated_fopts"}
+  },
+  {
+    "name": "unsupported",
+    "hex": "e0 11 22 33 44",
+    "expected": {"parse_status":"unsupported","mtype":"Proprietary","major":0,"reason":"unsupported_mtype"}
+  },
+  {
+    "name": "empty",
+    "hex": "",
+    "expected": {"parse_status":"malformed","reason":"empty_payload"}
+  },
+  {
+    "name": "legacy_simulator",
+    "hex": "01 02 03 04",
+    "expected": {"parse_status":"malformed","mtype":"JoinRequest","major":1,"reason":"truncated_frame"}
+  }
+]

@@ -21,6 +21,32 @@ Buka [dashboard lokal](http://127.0.0.1:3000) dan jalankan di terminal kedua.
 
 Tekan Ctrl+C untuk menguras antrean SQLite dan menghentikan proses. Nama gateway dan riwayat tetap tersedia setelah restart. Penghitung paket langsung dimulai lagi untuk sesi baru.
 
+## Inspeksi LoRaWAN
+
+Buka **Paket langsung** atau **Riwayat**, lalu pilih nomor pada baris penerimaan. Dialog menampilkan informasi radio, jenis frame, status parser dan status MIC. Pada **Riwayat**, terapkan filter jenis frame atau status parser. Centang **Sertakan kolom LoRaWAN** untuk mendapatkan metadata parser saat mengekspor snapshot terfilter.
+
+Penerimaan sebelum v0.3 dapat diperiksa pada bagian Radio. Frame lama berstatus **Tidak tersedia** karena riwayat tersebut hanya menyimpan metadata radio. Inspeksi struktur mendukung JoinRequest serta data uplink terkonfirmasi dan tanpa konfirmasi. Inspektor paket menampilkan hasil parser. Keputusan MIC dari jalur jaringan aktif tersedia pada halaman Jaringan.
+
+## Jaringan Class A dan OTAA
+
+Mode bawaan **monitor** menerima trafik Semtech UDP untuk inspeksi. **Simulasi jaringan** (`local-test`) mengaktifkan OTAA hanya melalui pasangan EUI, IP dan port gateway tiruan di loopback. **Radio aktif** (`radio`) bersifat eksperimental dan mengikuti [prosedur laboratorium](docs/releases/v0.4/OPERASI.md). Port 1700 tetap dialokasikan untuk ChirpStack.
+
+Uji jaringan lokal memakai port bebas, profil sintetis, dan direktori sementara.
+
+```bash
+LORALAB_TEST_BIN="$CARGO_TARGET_DIR/release/loralab" \
+  cargo test --locked -j 1 --test network
+```
+
+Buka **Jaringan** untuk menelusuri JoinRequest, jendela RX, TX_ACK, sesi dan keputusan uplink melalui ID penerimaan. Sesi berstatus terbukti setelah uplink sah. Label **Simulasi** tetap ada pada riwayat sesudah kembali ke monitor.
+
+Untuk kembali ke monitor, hentikan proses LoRaLab dengan Ctrl+C lalu mulai ulang dengan parameter eksplisit berikut. Pakai direktori data yang sama bila perlu melihat riwayat.
+
+```bash
+"$CARGO_TARGET_DIR/release/loralab" server --mode monitor \
+  --udp-host 127.0.0.1 --udp-port 1701 --http-port 3000
+```
+
 ## Pengujian kontrak v0.2 (V02-01)
 
 Server dan simulator menerima `--http-port` serta `--udp-port`. Berikan pasangan port loopback yang sama kepada keduanya. Opsi port 0 pada server meminta port bebas dari OS. Gunakan kedua port yang dicetak saat startup untuk menjalankan simulator. `UDP_HOST` tetap mengatur alamat dengar UDP. Simulator memerlukan alamat loopback.
@@ -42,6 +68,9 @@ Urutan prioritasnya CLI, variabel lingkungan, TOML, lalu nilai bawaan. `--config
 | `offline_seconds` | `LORALAB_OFFLINE_SECONDS` | `90` |
 | `queue_capacity` | `LORALAB_QUEUE_CAPACITY` | `1024` datagram |
 | `data_dir` | `LORALAB_DATA_DIR` | Direktori data bawaan |
+| `mode` | `LORALAB_MODE` | `monitor` |
+| `network_config` | `LORALAB_NETWORK_CONFIG` | Wajib di mode aktif |
+| `keys_dir` | `LORALAB_KEYS_DIR` | Wajib di mode aktif |
 
 Untuk opsi CLI, ganti garis bawah nama kunci dengan tanda hubung dan tambahkan `--` di depan. Kutip path yang mengandung spasi. HTTP menerima alamat IPv4 loopback. Halaman Pengaturan menampilkan nilai efektif dan lokasi berkas. Perubahan konfigurasi berlaku setelah restart.
 
